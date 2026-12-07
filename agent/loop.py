@@ -1,0 +1,139 @@
+"""Hand-written agent loop for Ollama tool calling. No framework.
+
+chat -> if the model asks for tools, run them and feed results back -> repeat until it answers
+or the iteration cap is hit. Every model call and tool call is logged to logs/ as JSON lines.
+"""
+import datetime as dt
+import json
+import os
+import time
+from pathlib import Path
+
+import httpx
+from dotenv import load_dotenv
+
+from tools.registry import call_tool, ollama_specs
+
+from .guard import extract_amounts, tool_amounts, unverified
+
+load_dotenv(".env")
+OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "hf.co/bartowski/Qwen_Qwen3.5-9B-GGUF:Q4_K_M")
+MAX_TOOL_CHARS = 6000
+MAX_GUARD_RETRIES = 1
+CORRECTION = ("Your draft contains dollar amounts that no tool returned: {bad}. Call the right tool to get real "
+              "figures, or remove those amounts. Do not calculate or estimate amounts. This is an automatic check, not the user: "
+              "reply with only the corrected answer to the original question, without mentioning or acknowledging this check.")
+REFUSAL = ("I couldn't verify the dollar figures in the model's answer against the database, so I'm not showing it. "
+           "Try rephrasing the question or asking for one thing at a time.")
+LOG_DIR = Path("logs")
+
+SYSTEM_PROMPT = """You answer questions about my Pokemon card collection and TCGplayer card prices using tools.
+Rules:
+- Get numbers only from tools. Never guess or compute prices from memory.
+- To price one card, call search_cards first, then use its product_id.
+- If search_cards says the match is ambiguous, show the top choices and ask which one; do not pick silently.
+- Always say the as-of date of prices. Prices are USD TCGplayer market prices unless stated.
+- When a tool reports cards not valued or excluded, mention it briefly.
+- If a tool returns an error, fix the arguments and retry once, otherwise tell me what failed.
+- Be concise: lead with the answer, then a few supporting numbers.
+- Do not add up or estimate dollar amounts yourself; quote only amounts a tool returned.
+Today's date is {today}."""
+
+
+class RunLog:
+    def __init__(self, model: str):
+        LOG_DIR.mkdir(exist_ok=True)
+        self.path = LOG_DIR / f"agent-{dt.datetime.now():%Y%m%d}.jsonl"
+        self.run_id = dt.datetime.now().strftime("%H%M%S%f")
+        self.model = model
+
+    def write(self, kind: str, **data):
+        rec = {"ts": dt.datetime.now().isoformat(timespec="milliseconds"), "run": self.run_id,
+               "model": self.model, "kind": kind, **data}
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, default=str, ensure_ascii=False) + "\n")
+
+
+def _truncate(s: str) -> str:
+    return s if len(s) <= MAX_TOOL_CHARS else s[:MAX_TOOL_CHARS] + '... [truncated; ask for fewer rows or a narrower query]'
+
+
+def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8, think: bool = False,
+              history: list | None = None, timeout: float = 300.0, num_ctx: int = 8192,
+              known_amounts: set | None = None) -> dict:
+    """Answer one question. `history` (list of prior messages) enables multi-turn chat.
+
+    Pass the previous result's `amounts` as `known_amounts` along with `history`.
+    Returns {answer, stopped, iterations, tool_calls, tool_errors, guard_rejections, unverified,
+    seconds, messages, amounts}.
+    """
+    log = RunLog(model)
+    messages = list(history or [])
+    if not messages:
+        messages.append({"role": "system", "content": SYSTEM_PROMPT.format(today=dt.date.today())})
+    messages.append({"role": "user", "content": question})
+    log.write("question", text=question)
+    specs = ollama_specs()
+    t0 = time.time()
+    n_calls = n_errors = n_rejected = 0
+    known = set(known_amounts or ()) | {v for _, v, _ in extract_amounts(question)}
+    scaffolding = []          # rejected drafts and corrections, removed from history afterwards
+    bad: list[str] = []
+    answer, stopped = "", "answered"
+    it = 0
+    for it in range(1, max_iters + 1):
+        body = {"model": model, "messages": messages, "tools": specs, "stream": False, "think": think,
+                "options": {"temperature": 0, "num_ctx": num_ctx}}
+        t = time.time()
+        try:
+            r = httpx.post(f"{OLLAMA_HOST}/api/chat", json=body, timeout=timeout)
+            r.raise_for_status()
+            msg = r.json()["message"]
+        except Exception as e:
+            log.write("model_error", iteration=it, error=repr(e))
+            answer, stopped = f"Model call failed: {e}", "model_error"
+            break
+        log.write("model", iteration=it, seconds=round(time.time() - t, 2), content=msg.get("content"),
+                  tool_calls=msg.get("tool_calls"))
+        messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")})
+        calls = msg.get("tool_calls") or []
+        if not calls:
+            answer = (msg.get("content") or "").strip()
+            bad = unverified(answer, known)
+            if not bad:
+                break
+            n_rejected += 1
+            log.write("guard_rejected", iteration=it, unverified=bad, draft=answer)
+            if n_rejected > MAX_GUARD_RETRIES:
+                answer, stopped = REFUSAL, "unverified"
+                messages[-1] = {"role": "assistant", "content": REFUSAL}
+                break
+            correction = {"role": "user", "content": CORRECTION.format(bad=", ".join(bad))}
+            scaffolding += [messages[-1], correction]
+            messages.append(correction)
+            continue
+        for c in calls:
+            fn = c.get("function", {})
+            name, args = fn.get("name", ""), fn.get("arguments", {})
+            t = time.time()
+            result = call_tool(ctx, name, args)
+            known |= tool_amounts(result)
+            n_calls += 1
+            if isinstance(result, dict) and "error" in result:
+                n_errors += 1
+            text = _truncate(json.dumps(result, default=str, ensure_ascii=False))
+            log.write("tool", iteration=it, name=name, args=args, seconds=round(time.time() - t, 3),
+                      error=result.get("error") if isinstance(result, dict) else None, result=text)
+            messages.append({"role": "tool", "tool_name": name, "content": text})
+    else:
+        stopped = "iteration_cap"
+        answer = f"Stopped after {max_iters} tool-calling rounds without a final answer."
+    messages = [m for m in messages if not any(m is x for x in scaffolding)]
+    secs = round(time.time() - t0, 2)
+    log.write("answer", text=answer, stopped=stopped, iterations=it, tool_calls=n_calls, tool_errors=n_errors,
+              guard_rejections=n_rejected, seconds=secs)
+    return {"answer": answer, "stopped": stopped, "iterations": it, "tool_calls": n_calls,
+            "tool_errors": n_errors, "guard_rejections": n_rejected,
+            "unverified": bad if stopped == "unverified" else [],
+            "seconds": secs, "messages": messages, "amounts": known}

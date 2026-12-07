@@ -1,0 +1,41 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+config.local.*
+
+# Collection data and workbooks (private)
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.db
+*.sqlite
+*.sqlite3
+data/
+
+# Agent logs (may contain collection details)
+logs/
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Eval outputs (computed from private data)
+evals/results/
+evals/expected/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
