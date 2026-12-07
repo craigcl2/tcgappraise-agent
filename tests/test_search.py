@@ -123,3 +123,12 @@ def test_number_plus_set_without_name(cat):
 
 def test_limit(cat):
     assert len(search_cards(cat, "pikachu", limit=2)["results"]) == 2
+
+
+def test_exact_plain_card_is_not_ambiguous_because_of_variants(cat):
+    r = search_cards(cat, "pikachu 004 brilliant stars")        # a pattern variant shares the number
+    assert r["results"][0]["product_id"] == 19 and not r["ambiguous"]
+
+
+def test_same_number_in_two_sets_is_still_ambiguous(cat):
+    assert search_cards(cat, "charizard 4/102")["ambiguous"]    # Base Set and Shadowless

@@ -2,6 +2,7 @@
 import datetime as dt
 import os
 from decimal import Decimal
+from pathlib import Path
 
 import psycopg
 from dotenv import load_dotenv
@@ -13,7 +14,7 @@ CONFIDENT = ("manual", "high", "medium")   # same rule as the downloader's headl
 
 def connect(url: str | None = None) -> psycopg.Connection:
     if url is None:
-        load_dotenv(".env")
+        load_dotenv(Path(__file__).resolve().parent.parent / ".env")   # works from any folder
         url = os.environ["AGENT_DATABASE_URL"]
     return psycopg.connect(url, autocommit=True,
                            options="-c default_transaction_read_only=on -c statement_timeout=60000")

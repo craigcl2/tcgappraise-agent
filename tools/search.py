@@ -129,7 +129,11 @@ def search_cards(cat: Catalog, text: str, set_name: str | None = None, limit: in
     results = [{"product_id": c.product_id, "name": c.name, "set": c.set_name, "number": c.number,
                 "rarity": c.rarity, "score": round(sc, 1), "name_similarity": round(sim, 2),
                 "matched_on": r} for sc, sim, c, r in top]
-    ambiguous = len(scored) > 1 and (scored[0][0] - scored[1][0] < 8)
+    rivals = scored[1:]
+    if scored and "number" in scored[0][3] and not scored[0][2].tags:
+        # The plain card at the exact number asked for beats unrequested variants of it (errors, stamps).
+        rivals = [r for r in rivals if not (r[2].tags and r[0] < scored[0][0])]
+    ambiguous = bool(rivals) and (scored[0][0] - rivals[0][0] < 8)
     out = {"results": results, "ambiguous": ambiguous,
            "parsed": {"number": p["number"] and f"{p['number'][0]}{p['number'][1]}{p['number'][2]}",
                       "set": sorted({cat.set_names[i] for i in hint})[:3] if hint else None}}

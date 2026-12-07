@@ -6,6 +6,7 @@ or the iteration cap is hit. Every model call and tool call is logged to logs/ a
 import datetime as dt
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -27,6 +28,10 @@ CORRECTION = ("Your draft contains dollar amounts that no tool returned: {bad}. 
 REFUSAL = ("I couldn't verify the dollar figures in the model's answer against the database, so I'm not showing it. "
            "Try rephrasing the question or asking for one thing at a time.")
 LOG_DIR = Path("logs")
+_TEXT_CALL = re.compile(r'\{\s*"name"\s*:\s*"\w+"\s*,\s*"(?:parameters|arguments)"\s*:')
+TEXT_CALL_CORRECTION = ("You wrote a tool call as text, so it did not run. Make the call through the tool interface, using "
+                        "only the listed tools and parameter names. This is an automatic check, not the user: do not mention it.")
+TEXT_CALL_REFUSAL = "The model couldn't run the lookup it needed, so I have no answer. Try rephrasing the question."
 
 SYSTEM_PROMPT = """You answer questions about my Pokemon card collection and TCGplayer card prices using tools.
 Rules:
@@ -61,7 +66,7 @@ def _truncate(s: str) -> str:
 
 def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8, think: bool = False,
               history: list | None = None, timeout: float = 300.0, num_ctx: int = 8192,
-              known_amounts: set | None = None) -> dict:
+              known_amounts: set | None = None, today: dt.date | None = None) -> dict:
     """Answer one question. `history` (list of prior messages) enables multi-turn chat.
 
     Pass the previous result's `amounts` as `known_amounts` along with `history`.
@@ -71,12 +76,13 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     log = RunLog(model)
     messages = list(history or [])
     if not messages:
-        messages.append({"role": "system", "content": SYSTEM_PROMPT.format(today=dt.date.today())})
+        messages.append({"role": "system", "content": SYSTEM_PROMPT.format(today=today or dt.date.today())})
     messages.append({"role": "user", "content": question})
+    start = len(messages)
     log.write("question", text=question)
     specs = ollama_specs()
     t0 = time.time()
-    n_calls = n_errors = n_rejected = 0
+    n_calls = n_errors = n_rejected = n_text_calls = 0
     known = set(known_amounts or ()) | {v for _, v, _ in extract_amounts(question)}
     scaffolding = []          # rejected drafts and corrections, removed from history afterwards
     bad: list[str] = []
@@ -100,6 +106,17 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
         calls = msg.get("tool_calls") or []
         if not calls:
             answer = (msg.get("content") or "").strip()
+            if _TEXT_CALL.search(answer):
+                n_text_calls += 1
+                log.write("text_tool_call", iteration=it, draft=answer)
+                if n_text_calls > MAX_GUARD_RETRIES:
+                    answer, stopped = TEXT_CALL_REFUSAL, "text_tool_call"
+                    messages[-1] = {"role": "assistant", "content": answer}
+                    break
+                correction = {"role": "user", "content": TEXT_CALL_CORRECTION}
+                scaffolding += [messages[-1], correction]
+                messages.append(correction)
+                continue
             bad = unverified(answer, known)
             if not bad:
                 break
@@ -132,8 +149,9 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     messages = [m for m in messages if not any(m is x for x in scaffolding)]
     secs = round(time.time() - t0, 2)
     log.write("answer", text=answer, stopped=stopped, iterations=it, tool_calls=n_calls, tool_errors=n_errors,
-              guard_rejections=n_rejected, seconds=secs)
+              guard_rejections=n_rejected, text_tool_calls=n_text_calls, seconds=secs)
     return {"answer": answer, "stopped": stopped, "iterations": it, "tool_calls": n_calls,
-            "tool_errors": n_errors, "guard_rejections": n_rejected,
+            "tool_errors": n_errors, "guard_rejections": n_rejected, "text_tool_calls": n_text_calls,
+            "tools_used": [c["function"]["name"] for m in messages[start:] for c in m.get("tool_calls") or []],
             "unverified": bad if stopped == "unverified" else [],
             "seconds": secs, "messages": messages, "amounts": known}

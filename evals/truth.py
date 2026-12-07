@@ -1,0 +1,105 @@
+"""Ground truth, computed with its own SQL (deliberately not through the tools being tested).
+
+Nothing here stores results: expected values are computed at run time from the database.
+"""
+import datetime as dt
+
+OWNED = """(select m.product_id, m.printing_id, sum(h.quantity) q from collection.holdings h
+            join collection.card_matches m using (card_key, variant)
+            where m.confidence in ('manual','high','medium') and m.printing_id is not null group by 1, 2) o"""
+
+
+def one(conn, sql, *args):
+    row = conn.execute(sql, args).fetchone()
+    return row[0] if row and len(row) == 1 else row
+
+
+def latest(conn):
+    return one(conn, "select max(price_date) from tcgplayer.import_runs where status='succeeded'")
+
+
+def day_on_or_before(conn, d):
+    return one(conn, "select max(price_date) from tcgplayer.import_runs where status='succeeded' and price_date <= %s", d)
+
+
+def days_ago(conn, n):
+    return day_on_or_before(conn, latest(conn) - dt.timedelta(days=n))
+
+
+def collection_value(conn, d):
+    return float(one(conn, f"""select sum(p.market_price * o.q) from {OWNED} join tcgplayer.prices p
+        on p.product_id=o.product_id and p.printing_id=o.printing_id and p.price_date=%s""", d))
+
+
+def collection_change(conn, n):
+    start, end = collection_value(conn, days_ago(conn, n)), collection_value(conn, latest(conn))
+    return start, end, end - start, 100 * (end - start) / start
+
+
+def top_generation(conn):
+    return one(conn, f"""select s.generation, sum(p.market_price * o.q) from {OWNED}
+        join tcgplayer.prices p on p.product_id=o.product_id and p.printing_id=o.printing_id and p.price_date=%s
+        join tcgplayer.cards c on c.product_id=o.product_id join tcgplayer.sets s using (set_id)
+        group by 1 order by 2 desc nulls last limit 1""", latest(conn))
+
+
+def not_valued_count(conn):
+    total = one(conn, "select sum(quantity) from collection.holdings")
+    valued = one(conn, f"""select coalesce(sum(o.q), 0) from {OWNED} join tcgplayer.prices p
+        on p.product_id=o.product_id and p.printing_id=o.printing_id and p.price_date=%s
+        where p.market_price is not null""", latest(conn))
+    return int(total - valued)
+
+
+def product_id(conn, set_name, number, name):
+    pid = one(conn, """select c.product_id from tcgplayer.cards c join tcgplayer.sets s using (set_id)
+        where s.name=%s and c.number=%s and c.name=%s""", set_name, number, name)
+    if pid is None:
+        raise LookupError(f"eval card not found: {name} {number} {set_name}")
+    return pid
+
+
+def card_price(conn, pid, d=None, column="market_price"):
+    """Price of the card's only/first printing on a day. `column` is a fixed name from this module."""
+    return float(one(conn, f"select {column} from tcgplayer.prices where product_id=%s and price_date=%s "
+                           "order by printing_id limit 1", pid, d or latest(conn)))
+
+
+def card_range(conn, pid, n):
+    rows = conn.execute("select price_date, market_price from tcgplayer.prices where product_id=%s "
+                        "and price_date between %s and %s and market_price is not null order by price_date",
+                        (pid, latest(conn) - dt.timedelta(days=n), latest(conn))).fetchall()
+    vals = [float(r[1]) for r in rows]
+    return {"first": vals[0], "last": vals[-1], "low": min(vals), "high": max(vals),
+            "pct": 100 * (vals[-1] - vals[0]) / vals[0]}
+
+
+def movers(conn, n_days, k=1, direction="gain", by="dollars"):
+    order = "chg" if by == "dollars" else "pct"
+    sort = "desc" if direction == "gain" else "asc"
+    return conn.execute(f"""select c.name, (e.market_price - s.market_price) * o.q as chg,
+        (e.market_price - s.market_price) / s.market_price * 100 as pct, s.market_price, e.market_price
+        from {OWNED}
+        join tcgplayer.prices s on s.product_id=o.product_id and s.printing_id=o.printing_id and s.price_date=%s
+        join tcgplayer.prices e on e.product_id=o.product_id and e.printing_id=o.printing_id and e.price_date=%s
+        join tcgplayer.cards c on c.product_id=o.product_id
+        where s.market_price >= 1 and e.market_price is not null
+        order by {order} {sort}, c.product_id limit %s""", (days_ago(conn, n_days), latest(conn), k)).fetchall()
+
+
+def missing(conn, set_name):
+    """(name, cheapest current price or None) for unowned cards, priciest first."""
+    rows = conn.execute("""select c.name,
+        (select p.market_price from tcgplayer.prices p join tcgplayer.printings pr using (printing_id)
+          where p.product_id=c.product_id and p.price_date=%s and p.market_price is not null
+          order by (pr.name like '1st Edition%%'), p.market_price limit 1)
+        from tcgplayer.cards c join tcgplayer.sets s using (set_id)
+        where s.name=%s and c.name not ilike '%%pattern%%' and c.product_id not in (
+          select m.product_id from collection.card_matches m join collection.holdings h using (card_key, variant)
+          where m.product_id is not null and m.confidence in ('manual','high','medium','low'))""",
+                        (latest(conn), set_name)).fetchall()
+    return sorted(((n, None if p is None else float(p)) for n, p in rows), key=lambda r: -(r[1] or -1))
+
+
+def set_size(conn, set_name):
+    return one(conn, "select count(*) from tcgplayer.cards c join tcgplayer.sets s using (set_id) where s.name=%s", set_name)

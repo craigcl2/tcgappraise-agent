@@ -146,6 +146,8 @@ def missing_cards(ctx, set: str, limit: int = 20, sort_by: str = "price") -> dic
     return {"set": [ctx.catalog.set_names[i] for i in ids], "as_of": str(d), "cards_in_set": len(rows),
             "owned": len(rows) - len(miss), "missing": len(miss),
             "missing_total_cost_usd": money(sum(r[5] for r in priced)), "missing_without_price": len(miss) - len(priced),
+            "cards_listed": len(miss[:limit]),
+            "listed_cards_cost_usd": money(sum(r[5] for r in miss[:limit] if r[5] is not None)),
             "cards": [{"product_id": r[0], "name": r[1], "number": r[2], "rarity": r[3], "cheapest_printing": r[4],
                        "price_usd": money(r[5])} for r in miss[:limit]],
             "note": "Cost = cheapest current market price per missing card (not 1st Edition unless that is all there is). "

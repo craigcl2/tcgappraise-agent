@@ -77,3 +77,16 @@ def test_answer_without_money_passes(run):
 def test_amount_from_question_and_earlier_turn_allowed(run):
     assert run([say("Not above $300.")], question="Is it above $300?")["guard_rejections"] == 0
     assert run([say("As before, $500.")], known_amounts={500.0})["guard_rejections"] == 0
+
+
+TEXT_CALL = say('Let me try again. {"name": "search_cards", "parameters": {"q": "x"}}')
+
+
+def test_text_tool_call_is_retried(run):
+    r = run([TEXT_CALL, CALL, say("It is worth $500.")])
+    assert r["text_tool_calls"] == 1 and r["stopped"] == "answered" and r["tools_used"] == ["get_collection_value"]
+
+
+def test_text_tool_call_twice_gives_up(run):
+    r = run([TEXT_CALL, TEXT_CALL])
+    assert r["stopped"] == "text_tool_call" and r["answer"] == loop.TEXT_CALL_REFUSAL
