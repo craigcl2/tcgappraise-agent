@@ -90,3 +90,45 @@ def test_text_tool_call_is_retried(run):
 def test_text_tool_call_twice_gives_up(run):
     r = run([TEXT_CALL, TEXT_CALL])
     assert r["stopped"] == "text_tool_call" and r["answer"] == loop.TEXT_CALL_REFUSAL
+
+
+def test_dropping_the_amount_without_a_lookup_is_withheld(run):
+    r = run([say("Your best card is Foo at $2,000."), say("Your best card is Foo.")])
+    assert r["stopped"] == "unverified" and r["answer"] == loop.REFUSAL
+    assert "Foo" not in str(r["messages"])
+
+
+def test_a_failed_tool_call_is_not_a_lookup(monkeypatch, tmp_path):
+    monkeypatch.setattr(loop, "LOG_DIR", tmp_path)
+    drafts = [say("Foo, $2,000."), CALL, say("It is Foo.")]
+    it = iter(drafts)
+    monkeypatch.setattr(loop.httpx, "post", lambda *a, **k: FakeResponse(next(it)))
+    monkeypatch.setattr(loop, "call_tool", lambda ctx, n, a: {"error": "nope"})
+    r = loop.run_agent(None, "Best card?", model="fake")
+    assert r["stopped"] == "unverified"
+
+
+def test_lookup_after_rejection_is_accepted_without_amounts(run):
+    r = run([say("Foo, $2,000."), CALL, say("The lookup is done.")])
+    assert r["stopped"] == "answered" and r["guard_rejections"] == 1
+
+
+@pytest.mark.parametrize("model_can_think", [True, False])
+def test_retry_without_lookup_uses_reasoning_if_the_model_has_it(monkeypatch, tmp_path, model_can_think):
+    replies = iter([say("Foo, $2,000."), CALL, say("It is $500.")])
+    asked = []
+
+    def post(url, json, timeout):
+        asked.append(json["think"])
+        if json["think"] and not model_can_think:
+            r = FakeResponse(None)
+            r.status_code = 400
+            return r
+        return FakeResponse(next(replies))
+
+    monkeypatch.setattr(loop, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(loop.httpx, "post", post)
+    monkeypatch.setattr(loop, "call_tool", lambda ctx, n, a: {"market_value_usd": 500.0})
+    r = loop.run_agent(None, "Best card?", model="fake")
+    assert r["stopped"] == "answered" and asked[:2] == [False, True]
+    assert asked[2:] == ([True] if model_can_think else [False, False])     # unsupported: resend without it

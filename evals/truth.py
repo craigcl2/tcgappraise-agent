@@ -101,5 +101,15 @@ def missing(conn, set_name):
     return sorted(((n, None if p is None else float(p)) for n, p in rows), key=lambda r: -(r[1] or -1))
 
 
+def top_owned(conn, k):
+    """(name, price) of the k most expensive owned card printings."""
+    rows = conn.execute(f"""select c.name, p.market_price from
+        (select product_id, printing_id from {OWNED} group by 1, 2) h
+        join tcgplayer.prices p on p.product_id=h.product_id and p.printing_id=h.printing_id and p.price_date=%s
+        join tcgplayer.cards c on c.product_id=h.product_id
+        where p.market_price is not null order by p.market_price desc, c.product_id limit %s""", (latest(conn), k)).fetchall()
+    return [(n, float(v)) for n, v in rows]
+
+
 def set_size(conn, set_name):
     return one(conn, "select count(*) from tcgplayer.cards c join tcgplayer.sets s using (set_id) where s.name=%s", set_name)

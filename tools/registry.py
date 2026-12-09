@@ -57,6 +57,14 @@ TOOLS = [
         "n": {"type": "integer", "description": "How many, default 10, max 25."},
         "direction": {"type": "string", "enum": ["gain", "loss"]},
         "rank_by": {"type": "string", "enum": ["dollars", "percent"], "description": "Default dollars."}}),
+    _t("owned_cards", C.owned_cards,
+       "List MY cards ranked by current market price or by total value (price x quantity). Use for any question "
+       "about my most or least expensive card(s): 'the single most expensive card I own' (limit 1), 'top 10 cards', "
+       "'my cheapest cards', 'most valuable cards in a set'. You cannot know which cards I own without it.",
+       {"sort_by": {"type": "string", "enum": ["price", "total_value"], "description": "Default price."},
+        "direction": {"type": "string", "enum": ["highest", "lowest"], "description": "Default highest."},
+        "limit": {"type": "integer", "description": "How many, default 10, max 50."},
+        "set": {"type": "string", "description": "Optional set name to restrict to."}}),
     _t("missing_cards", C.missing_cards,
        "Cards in a set that I do NOT own, with what they cost now and the total cost.",
        {"set": {"type": "string", "description": "Set name, e.g. 'Jungle' or 'Brilliant Stars'."},
@@ -111,7 +119,8 @@ def call_tool(ctx, name: str, args) -> dict:
     if missing:
         return {"error": f"Missing required argument(s): {', '.join(missing)}."}
     try:
-        out = tool["fn"](ctx, **clean)
+        with ctx.session():
+            out = tool["fn"](ctx, **clean)
     except Exception:
         log.exception("tool %s crashed", name)
         return {"error": "The tool failed internally. Try different arguments or another tool."}

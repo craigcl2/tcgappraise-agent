@@ -54,12 +54,11 @@ def resolve_date(conn, requested) -> tuple[dt.date | None, str | None]:
     return row[0], None
 
 
-def owned_positions(conn) -> list[tuple[int, int, int]]:
-    """Confidently matched holdings as (product_id, printing_id, quantity)."""
-    return conn.execute(
-        "select m.product_id, m.printing_id, sum(h.quantity)::int from collection.holdings h "
-        "join collection.card_matches m using (card_key, variant) "
-        "where m.confidence = any(%s) and m.printing_id is not null and m.product_id is not null "
+def owned_positions(ctx) -> list[tuple[int, int, int]]:
+    """The scoped user's confidently matched holdings as (product_id, printing_id, quantity)."""
+    return ctx.conn.execute(
+        f"select product_id, printing_id, sum(quantity)::int from {ctx.scope.owned_sql()} own "
+        "where confidence = any(%s) and printing_id is not null and product_id is not null "
         "group by 1, 2", (list(CONFIDENT),)).fetchall()
 
 

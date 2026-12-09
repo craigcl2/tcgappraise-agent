@@ -25,7 +25,10 @@ MAX_GUARD_RETRIES = 1
 CORRECTION = ("Your draft contains dollar amounts that no tool returned: {bad}. Call the right tool to get real "
               "figures, or remove those amounts. Do not calculate or estimate amounts. This is an automatic check, not the user: "
               "reply with only the corrected answer to the original question, without mentioning or acknowledging this check.")
-REFUSAL = ("I couldn't verify the dollar figures in the model's answer against the database, so I'm not showing it. "
+NO_LOOKUP_CORRECTION = ("Your draft states dollar amounts ({bad}) but you have not looked anything up. Call a tool and "
+                        "answer from its result; do not answer from memory. This is an automatic check, not the user: "
+                        "reply with only the answer to the original question, without mentioning this check.")
+REFUSAL = ("I couldn't verify the model's answer against the database, so I'm not showing it. "
            "Try rephrasing the question or asking for one thing at a time.")
 LOG_DIR = Path("logs")
 _TEXT_CALL = re.compile(r'\{\s*"name"\s*:\s*"\w+"\s*,\s*"(?:parameters|arguments)"\s*:')
@@ -86,14 +89,18 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     known = set(known_amounts or ()) | {v for _, v, _ in extract_amounts(question)}
     scaffolding = []          # rejected drafts and corrections, removed from history afterwards
     bad: list[str] = []
+    retry_thinking = False    # reasoning mode for the retry when the model skipped the lookup
     answer, stopped = "", "answered"
     it = 0
     for it in range(1, max_iters + 1):
-        body = {"model": model, "messages": messages, "tools": specs, "stream": False, "think": think,
+        body = {"model": model, "messages": messages, "tools": specs, "stream": False, "think": think or retry_thinking,
                 "options": {"temperature": 0, "num_ctx": num_ctx}}
         t = time.time()
         try:
             r = httpx.post(f"{OLLAMA_HOST}/api/chat", json=body, timeout=timeout)
+            if getattr(r, "status_code", 200) == 400 and body["think"] and not think:
+                retry_thinking = body["think"] = False          # this model has no reasoning mode
+                r = httpx.post(f"{OLLAMA_HOST}/api/chat", json=body, timeout=timeout)
             r.raise_for_status()
             msg = r.json()["message"]
         except Exception as e:
@@ -118,7 +125,10 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
                 messages.append(correction)
                 continue
             bad = unverified(answer, known)
-            if not bad:
+            looked_up = n_calls > n_errors
+            # Deleting the rejected amounts doesn't make an answer true if nothing was ever looked up.
+            ungrounded = n_rejected > 0 and not looked_up
+            if not bad and not ungrounded:
                 break
             n_rejected += 1
             log.write("guard_rejected", iteration=it, unverified=bad, draft=answer)
@@ -126,7 +136,9 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
                 answer, stopped = REFUSAL, "unverified"
                 messages[-1] = {"role": "assistant", "content": REFUSAL}
                 break
-            correction = {"role": "user", "content": CORRECTION.format(bad=", ".join(bad))}
+            template = CORRECTION if looked_up else NO_LOOKUP_CORRECTION
+            retry_thinking = not looked_up
+            correction = {"role": "user", "content": template.format(bad=", ".join(bad))}
             scaffolding += [messages[-1], correction]
             messages.append(correction)
             continue

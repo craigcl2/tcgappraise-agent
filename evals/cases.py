@@ -119,6 +119,14 @@ CASES = [
     case("mover_pct_quarter", "movers", ["top_movers"], _mover(90, "gain", "percent"),
          "Which card I own had the largest percentage gain this quarter?"),
 
+    case("owned_top10", "owned", ["owned_cards"],
+         lambda c: {"money": [[T.top_owned(c, 10)[0][1]], [T.top_owned(c, 10)[9][1]]],
+                    "text": [[base_name(T.top_owned(c, 10)[0][0])]]},
+         "What are my top 10 cards by price?", "List my 10 most valuable cards."),
+    case("owned_top1", "owned", ["owned_cards"],
+         lambda c: {"money": [[T.top_owned(c, 1)[0][1]]], "text": [[base_name(T.top_owned(c, 1)[0][0])]]},
+         "What is the single most expensive card I own?"),
+
     case("missing_brs", "missing", ["missing_cards"], _missing_summary,
          "Which cards in Brilliant Stars am I missing, and what would they cost in total?",
          "How many Brilliant Stars cards do I still need and what's the total price?"),

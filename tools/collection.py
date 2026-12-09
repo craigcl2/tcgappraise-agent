@@ -19,7 +19,7 @@ def get_collection_value(ctx, date: str | None = None, breakdown: str | None = N
         return {"error": err}
     if breakdown not in (None, "", "generation", "set"):
         return {"error": "breakdown must be 'generation' or 'set'."}
-    pos = owned_positions(conn)
+    pos = owned_positions(ctx)
     args = unpack(pos)
     market, low, priced_q, priced_n = conn.execute(
         f"select sum(p.market_price*h.q), sum(p.low_price*h.q), sum(h.q) filter (where p.market_price is not null), "
@@ -27,9 +27,9 @@ def get_collection_value(ctx, date: str | None = None, breakdown: str | None = N
         "join tcgplayer.prices p on p.product_id=h.product_id and p.printing_id=h.printing_id and p.price_date=%s",
         (*args, d)).fetchone()
     status = dict(conn.execute(
-        "select case when m.confidence = any(%s) and m.printing_id is not null and m.product_id is not null then 'valued' "
-        "when m.confidence = any(%s) then 'no_printing' else coalesce(m.confidence, 'unmatched') end, sum(h.quantity)::int "
-        "from collection.holdings h left join collection.card_matches m using (card_key, variant) group by 1",
+        "select case when confidence = any(%s) and printing_id is not null and product_id is not null then 'valued' "
+        "when confidence = any(%s) then 'no_printing' else coalesce(confidence, 'unmatched') end, sum(quantity)::int "
+        f"from {ctx.scope.owned_sql()} own group by 1",
         (list(CONFIDENT), list(CONFIDENT))).fetchall())
     total = sum(status.values())
     out = {"as_of": str(d), "market_value_usd": money(market or 0), "low_value_usd": money(low or 0),
@@ -70,7 +70,7 @@ def collection_value_history(ctx, days: int = 90, points: int = 30) -> dict:
     rows = conn.execute(
         f"select p.price_date, sum(p.market_price*h.q), count(*) filter (where p.market_price is not null) "
         f"from {_UNNEST} join tcgplayer.prices p on p.product_id=h.product_id and p.printing_id=h.printing_id "
-        "and p.price_date = any(%s::date[]) group by 1 order by 1", (*unpack(owned_positions(conn)), sample)).fetchall()
+        "and p.price_date = any(%s::date[]) group by 1 order by 1", (*unpack(owned_positions(ctx)), sample)).fetchall()
     pts = [{"date": str(r[0]), "value_usd": money(r[1]), "cards_priced": r[2]} for r in rows]
     a, b = rows[0], rows[-1]
     lo = min(rows, key=lambda r: r[1]); hi = max(rows, key=lambda r: r[1])
@@ -109,7 +109,7 @@ def top_movers(ctx, period: str = "month", n: int = 10, direction: str = "gain",
         "join tcgplayer.printings pr on pr.printing_id=h.printing_id "
         "where ps.market_price >= %s and pe.market_price is not null "
         f"order by {order} {sign}, c.product_id limit %s",
-        (*unpack(owned_positions(conn)), start, end, float(min_start_price), n)).fetchall()
+        (*unpack(owned_positions(ctx)), start, end, float(min_start_price), n)).fetchall()
     return {"period": f"{start} to {end}", "direction": direction, "ranked_by": rank_by,
             "min_start_price_usd": float(min_start_price),
             "movers": [{"product_id": r[0], "name": r[1], "number": r[2], "set": r[3], "printing": r[4],
@@ -130,8 +130,8 @@ def missing_cards(ctx, set: str, limit: int = 20, sort_by: str = "price") -> dic
     d, _ = resolve_date(conn, None)
     rows = conn.execute(
         "select c.product_id, c.name, c.number, c.rarity, x.pname, x.price, "
-        "exists (select 1 from collection.card_matches m join collection.holdings h using (card_key, variant) "
-        "        where m.product_id = c.product_id and m.confidence in ('manual','high','medium','low')) as owned "
+        f"exists (select 1 from {ctx.scope.owned_sql()} own "
+        "        where own.product_id = c.product_id and own.confidence in ('manual','high','medium','low')) as owned "
         "from tcgplayer.cards c left join lateral (select pr.name as pname, p.market_price as price "
         "  from tcgplayer.prices p join tcgplayer.printings pr using (printing_id) "
         "  where p.product_id = c.product_id and p.price_date = %s and p.market_price is not null "
@@ -152,3 +152,37 @@ def missing_cards(ctx, set: str, limit: int = 20, sort_by: str = "price") -> dic
                        "price_usd": money(r[5])} for r in miss[:limit]],
             "note": "Cost = cheapest current market price per missing card (not 1st Edition unless that is all there is). "
                     "Pattern cards (Poke Ball / Master Ball) are not counted. Owned = any variant matched to the product."}
+
+
+def owned_cards(ctx, sort_by: str = "price", direction: str = "highest", limit: int = 10, set: str | None = None) -> dict:
+    """The user's cards ranked by current market price or total value, optionally within one set."""
+    conn = ctx.conn
+    if sort_by not in ("price", "total_value"):
+        return {"error": "sort_by must be 'price' or 'total_value'."}
+    if direction not in ("highest", "lowest"):
+        return {"error": "direction must be 'highest' or 'lowest'."}
+    limit = min(max(int(limit), 1), 50)
+    ids = None
+    if set:
+        ids, cands = resolve_set(ctx.catalog, set)
+        if not ids:
+            return {"error": f"Unknown set '{set}'.", "did_you_mean": cands}
+    d, _ = resolve_date(conn, None)
+    column = "p.market_price" if sort_by == "price" else "p.market_price * o.q"
+    order = "desc" if direction == "highest" else "asc"
+    rows = conn.execute(
+        "select c.product_id, c.name, c.number, s.name, pr.name, o.q, p.market_price, p.market_price * o.q, "
+        "count(*) over () "
+        f"from (select product_id, printing_id, sum(quantity)::int q from {ctx.scope.owned_sql()} own "
+        "      where confidence = any(%s) and printing_id is not null and product_id is not null group by 1, 2) o "
+        "join tcgplayer.prices p on p.product_id=o.product_id and p.printing_id=o.printing_id and p.price_date=%s "
+        "join tcgplayer.cards c on c.product_id=o.product_id join tcgplayer.sets s on s.set_id=c.set_id "
+        "join tcgplayer.printings pr on pr.printing_id=o.printing_id "
+        "where p.market_price is not null and (%s::int[] is null or c.set_id = any(%s::int[])) "
+        f"order by {column} {order}, c.product_id limit %s",
+        (list(CONFIDENT), d, ids, ids, limit)).fetchall()
+    return {"as_of": str(d), "ranked_by": sort_by, "direction": direction,
+            "cards_ranked": rows[0][8] if rows else 0,
+            "cards": [{"product_id": r[0], "name": r[1], "number": r[2], "set": r[3], "printing": r[4],
+                       "quantity": r[5], "price_usd": money(r[6]), "total_value_usd": money(r[7])} for r in rows],
+            "note": "Market prices; only cards with a confident match and a current price are ranked."}
