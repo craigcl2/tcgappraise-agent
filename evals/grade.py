@@ -5,7 +5,8 @@ from agent.guard import extract_amounts
 
 _ASK = re.compile(r"\?|\bwhich\b|\bspecify\b|\blet me know\b", re.I)
 _NOTFOUND = re.compile(r"\bnot (?:be )?(?:find|found)\b|couldn.t find|could not find|\bno (?:card|match|result)|"
-                       r"does(?:n.t| not) (?:exist|appear)|unable to (?:find|locate)", re.I)
+                       r"does(?:n.t| not) (?:exist|appear)|unable to (?:find|locate)|"
+                       r"does(?:n.t| not) (?:include|have|contain) (?:a |any )?card", re.I)
 
 
 _UNAVAILABLE = re.compile(r"\bnot (?:be )?available\b|\bunavailable\b|(?:is|are)n.t available|\bonly (?:have |has |provide |show )?"
@@ -22,6 +23,7 @@ def has_money(answer: str, value: float) -> bool:
 
 def has_text(answer: str, wanted: str) -> bool:
     a = re.sub(r"(?<=\d),(?=\d)", "", answer.lower()).replace("*", "")
+    a = re.sub(r"(?<=\d), (?=(?:19|20)\d\d\b)", " ", a)      # "December 16, 2000" -> "December 16 2000"
     w = wanted.lower()
     if re.fullmatch(r"-?[\d.]+%?", w):      # a number must stand alone, not sit inside another number
         return re.search(r"(?<![\d.$])" + re.escape(w.lstrip("-")) + r"(?![\d]|\.\d)", a) is not None

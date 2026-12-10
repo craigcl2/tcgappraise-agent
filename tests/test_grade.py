@@ -39,3 +39,9 @@ def test_cases_well_formed():
     ids = [c["id"] for c in CASES]
     assert len(ids) == len(set(ids)) and 20 <= len(ids) <= 40
     assert all(c["questions"] for c in CASES)
+
+
+def test_written_dates_and_not_included_count():
+    assert has_text("It was released on December 16, 2000.", "December 16 2000")
+    nf = {"kind": "notfound"}
+    assert grade({"tools": []}, nf, run("The Base Set does not include a card named Testmon.")) == []
