@@ -8,6 +8,7 @@ import glob
 import shutil
 import socket
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import psycopg
@@ -15,7 +16,7 @@ import pytest
 
 from tools.catalog import Catalog
 from tools.context import ToolContext
-from tools.registry import call_tool
+from tools.registry import NO_HISTORY, call_tool
 from tools.scope import Scope
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -76,6 +77,11 @@ def open_ctx(server, request):
         c.close()
 
 
+def with_history(ctx):
+    """History is off for website users; the history tools must still be per-user wherever it is on."""
+    return replace(ctx, scope=replace(ctx.scope, current_only=False))
+
+
 def names(result):
     return sorted(c["name"] for c in result["cards"])
 
@@ -99,7 +105,7 @@ def test_missing_cards_is_per_user(open_ctx):
 
 
 def test_history_tools_are_scoped_too(open_ctx):
-    ctx = open_ctx(A)
+    ctx = with_history(open_ctx(A))
     h = call_tool(ctx, "collection_value_history", {"days": 31})
     assert (h["start_value_usd"], h["end_value_usd"]) == (25.0, 50.0)
     assert {m["name"] for m in call_tool(ctx, "top_movers", {})["movers"]} == {"Alphamon", "Betamon"}
@@ -142,3 +148,23 @@ def test_reader_role_cannot_write_or_read_local_tables(server, sql):
         c.execute("set role app_reader")
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute(sql)
+
+
+def test_history_starts_before_a_missing_day(open_ctx):
+    """The fake data has prices on Jan 1 and Feb 1 only. 28 days before Feb 1 has none, so start at Jan 1."""
+    ctx = with_history(open_ctx(A))
+    h = call_tool(ctx, "collection_value_history", {"days": 28})
+    assert (h["period"], h["change_usd"]) == ("2026-01-01 to 2026-02-01", 25.0)
+    c = call_tool(ctx, "card_price_history", {"product_id": 1, "days": 28})
+    assert c["period"] == "2026-01-01 to 2026-02-01" and c["summary"]["market"]["change"] == 5
+
+
+def test_website_users_get_no_history(open_ctx):
+    ctx = open_ctx(A)
+    assert ctx.scope.current_only and not Scope.local().current_only
+    for name, args in [("collection_value_history", {}), ("card_price_history", {"product_id": 1}), ("top_movers", {})]:
+        assert call_tool(ctx, name, args) == {"error": NO_HISTORY}
+    for name, args in [("get_card_price", {"product_id": 1}), ("get_collection_value", {})]:
+        assert "error" not in call_tool(ctx, name, args)
+        assert NO_HISTORY in call_tool(ctx, name, {**args, "date": "2020-01-01"})["error"]
+    assert "history" not in call_tool(ctx, "nope", {})["error"]

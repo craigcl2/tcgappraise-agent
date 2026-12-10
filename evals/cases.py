@@ -3,7 +3,9 @@
 Expectation keys:
   money:  list of groups; the answer must state at least one amount from every group
   text:   list of groups; the answer must contain at least one string/number from every group
-  kind:   'answer' (default), 'ask' (must ask which card, no prices) or 'notfound'
+  kind:   'answer' (default), 'ask' (must ask which card, no prices), 'notfound' or 'unavailable'
+
+Cases marked current_only run as a website user would, with no price history.
 """
 from tools.normalize import base_name
 
@@ -145,4 +147,17 @@ CASES = [
     case("ask_pikachu", "ambiguous", [], lambda c: {"kind": "ask"}, "How much is my Pikachu?"),
     case("notfound_card", "not_found", ["search_cards"], lambda c: {"kind": "notfound"},
          "What is the price of the card Zorblax Prime 999/999?"),
+
+    # Added after the first Bedrock run, worded differently from the questions that failed. Report apart from the rest.
+    case("new_zard_best", "added", CARD_HIST, lambda c: {"money": [[T.card_range(c, zard(c), 365)["high"]]]},
+         "What's the most a Base Set Charizard 4/102 has been worth this past year?"),
+    case("new_ask_blastoise", "added", [], lambda c: {"kind": "ask"}, "What's my Blastoise worth?"),
+    case("new_year_change", "added", HISTORY, _change(365),
+         "Am I ahead or behind compared with twelve months ago?"),
 ]
+
+CASES += [{**case(cid, "website", [], lambda c: {"kind": "unavailable"}, q), "current_only": True} for cid, q in (
+    ("web_past_price", "What was Base Set Charizard 4/102 worth last year?"),
+    ("web_change", "How much has my collection gained over the past year?"),
+    ("web_movers", "Which of my cards gained the most this month?"),
+)]

@@ -37,5 +37,5 @@ def test_grade_ask_and_notfound():
 
 def test_cases_well_formed():
     ids = [c["id"] for c in CASES]
-    assert len(ids) == len(set(ids)) and 20 <= len(ids) <= 30
+    assert len(ids) == len(set(ids)) and 20 <= len(ids) <= 40
     assert all(c["questions"] for c in CASES)

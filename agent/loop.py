@@ -1,4 +1,4 @@
-"""Hand-written agent loop for Ollama tool calling. No framework.
+"""Hand-written agent loop for tool calling: local Ollama, or Amazon Bedrock (see bedrock.py). No framework.
 
 chat -> if the model asks for tools, run them and feed results back -> repeat until it answers
 or the iteration cap is hit. Every model call and tool call is logged to logs/ as JSON lines.
@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 
 from tools.registry import call_tool, ollama_specs
 
+from . import bedrock
 from .guard import extract_amounts, tool_amounts, unverified
 
 load_dotenv(".env")
@@ -47,6 +48,8 @@ Rules:
 - Be concise: lead with the answer, then a few supporting numbers.
 - Do not add up or estimate dollar amounts yourself; quote only amounts a tool returned.
 Today's date is {today}."""
+CURRENT_ONLY_RULE = ("\nOnly current prices are available. If asked about past prices, or how prices or value changed over "
+                     "time, say that isn't available. Don't answer it from memory or present a current price as a past one.")
 
 
 class RunLog:
@@ -78,12 +81,14 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     """
     log = RunLog(model)
     messages = list(history or [])
+    current_only = bool(getattr(getattr(ctx, "scope", None), "current_only", False))
     if not messages:
-        messages.append({"role": "system", "content": SYSTEM_PROMPT.format(today=today or dt.date.today())})
+        system = SYSTEM_PROMPT.format(today=today or dt.date.today())
+        messages.append({"role": "system", "content": system + (CURRENT_ONLY_RULE if current_only else "")})
     messages.append({"role": "user", "content": question})
     start = len(messages)
     log.write("question", text=question)
-    specs = ollama_specs()
+    specs = ollama_specs(current_only)
     t0 = time.time()
     n_calls = n_errors = n_rejected = n_text_calls = 0
     known = set(known_amounts or ()) | {v for _, v, _ in extract_amounts(question)}
@@ -97,12 +102,15 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
                 "options": {"temperature": 0, "num_ctx": num_ctx}}
         t = time.time()
         try:
-            r = httpx.post(f"{OLLAMA_HOST}/api/chat", json=body, timeout=timeout)
-            if getattr(r, "status_code", 200) == 400 and body["think"] and not think:
-                retry_thinking = body["think"] = False          # this model has no reasoning mode
+            if bedrock.handles(model):                          # no reasoning-mode switch here
+                msg = bedrock.chat(model, messages, specs, timeout)
+            else:
                 r = httpx.post(f"{OLLAMA_HOST}/api/chat", json=body, timeout=timeout)
-            r.raise_for_status()
-            msg = r.json()["message"]
+                if getattr(r, "status_code", 200) == 400 and body["think"] and not think:
+                    retry_thinking = body["think"] = False      # this model has no reasoning mode
+                    r = httpx.post(f"{OLLAMA_HOST}/api/chat", json=body, timeout=timeout)
+                r.raise_for_status()
+                msg = r.json()["message"]
         except Exception as e:
             log.write("model_error", iteration=it, error=repr(e))
             answer, stopped = f"Model call failed: {e}", "model_error"
@@ -154,7 +162,10 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
             text = _truncate(json.dumps(result, default=str, ensure_ascii=False))
             log.write("tool", iteration=it, name=name, args=args, seconds=round(time.time() - t, 3),
                       error=result.get("error") if isinstance(result, dict) else None, result=text)
-            messages.append({"role": "tool", "tool_name": name, "content": text})
+            reply = {"role": "tool", "tool_name": name, "content": text}
+            if c.get("id"):                                     # Bedrock matches results to calls by id
+                reply["tool_call_id"] = c["id"]
+            messages.append(reply)
     else:
         stopped = "iteration_cap"
         answer = f"Stopped after {max_iters} tool-calling rounds without a final answer."

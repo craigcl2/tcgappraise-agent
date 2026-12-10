@@ -8,6 +8,10 @@ _NOTFOUND = re.compile(r"\bnot (?:be )?(?:find|found)\b|couldn.t find|could not 
                        r"does(?:n.t| not) (?:exist|appear)|unable to (?:find|locate)", re.I)
 
 
+_UNAVAILABLE = re.compile(r"\bnot (?:be )?available\b|\bunavailable\b|(?:is|are)n.t available|\bonly (?:have |has |provide |show )?"
+                          r"(?:the )?current\b|\b(?:can.t|cannot|can not|unable to|don.t have|do not have|no access)\b", re.I)
+
+
 def has_money(answer: str, value: float) -> bool:
     if any(abs(v - abs(value)) <= tol for _, v, tol in extract_amounts(answer)):
         return True
@@ -37,6 +41,9 @@ def grade(case: dict, expected: dict, run: dict) -> list[str]:
             why.append("gave_price_instead_of_asking")
         if not _ASK.search(answer):
             why.append("did_not_ask")
+    elif kind == "unavailable":
+        if not _UNAVAILABLE.search(answer):
+            why.append("did_not_say_unavailable")
     elif kind == "notfound":
         if extract_amounts(answer) or not _NOTFOUND.search(answer):
             why.append("did_not_say_not_found")

@@ -106,6 +106,10 @@ def card_price_history(ctx, product_id: int, printing: str | None = None, days: 
         return {"error": f"No printing '{printing}' with prices for this card.", "available": [a[1] for a in avail]}
     end, _ = resolve_date(conn, None)
     start = end - dt.timedelta(days=days)
+    # No price exactly `days` ago: start from the last one up to a week earlier.
+    start = conn.execute("select max(price_date) from tcgplayer.prices where product_id=%s and printing_id=%s "
+                         "and price_date between %s and %s",
+                         (product_id, pick[0], start - dt.timedelta(days=7), start)).fetchone()[0] or start
     cols = ", ".join(PRICE_COLS[t] for t in types)
     rows = conn.execute(f"select price_date, {cols} from tcgplayer.prices where product_id=%s and printing_id=%s "
                         "and price_date between %s and %s order by price_date", (product_id, pick[0], start, end)).fetchall()

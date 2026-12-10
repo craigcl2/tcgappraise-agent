@@ -65,10 +65,34 @@ def card_price(conn, pid, d=None, column="market_price"):
                            "order by printing_id limit 1", pid, d or latest(conn)))
 
 
-def card_range(conn, pid, n):
-    rows = conn.execute("select price_date, market_price from tcgplayer.prices where product_id=%s "
-                        "and price_date between %s and %s and market_price is not null order by price_date",
-                        (pid, latest(conn) - dt.timedelta(days=n), latest(conn))).fetchall()
+def printing_price(conn, pid, printing, d, column="market_price"):
+    """Price of one named printing on a day, or the last one up to a week before it."""
+    return float(one(conn, f"select p.{column} from tcgplayer.prices p join tcgplayer.printings pr using (printing_id) "
+                           "where p.product_id=%s and pr.name=%s and p.price_date between %s and %s "
+                           "order by p.price_date desc limit 1", pid, printing, d - dt.timedelta(days=7), d))
+
+
+def generation_value(conn, n):
+    return float(one(conn, f"""select sum(p.market_price * o.q) from {OWNED}
+        join tcgplayer.prices p on p.product_id=o.product_id and p.printing_id=o.printing_id and p.price_date=%s
+        join tcgplayer.cards c on c.product_id=o.product_id join tcgplayer.sets s using (set_id)
+        where s.generation=%s""", latest(conn), n))
+
+
+def top_owned_total(conn):
+    """(name, price x quantity) of the owned card printing adding the most value."""
+    name, total = one(conn, f"""select c.name, p.market_price * o.q from {OWNED}
+        join tcgplayer.prices p on p.product_id=o.product_id and p.printing_id=o.printing_id and p.price_date=%s
+        join tcgplayer.cards c on c.product_id=o.product_id
+        where p.market_price is not null order by 2 desc, c.product_id limit 1""", latest(conn))
+    return name, float(total)
+
+
+def card_range(conn, pid, n, printing=None):
+    rows = conn.execute("select p.price_date, p.market_price from tcgplayer.prices p join tcgplayer.printings pr "
+                        "using (printing_id) where p.product_id=%s and (%s::text is null or pr.name=%s) "
+                        "and p.price_date between %s and %s and p.market_price is not null order by p.price_date",
+                        (pid, printing, printing, latest(conn) - dt.timedelta(days=n), latest(conn))).fetchall()
     vals = [float(r[1]) for r in rows]
     return {"first": vals[0], "last": vals[-1], "low": min(vals), "high": max(vals),
             "pct": 100 * (vals[-1] - vals[0]) / vals[0]}
@@ -101,13 +125,14 @@ def missing(conn, set_name):
     return sorted(((n, None if p is None else float(p)) for n, p in rows), key=lambda r: -(r[1] or -1))
 
 
-def top_owned(conn, k):
-    """(name, price) of the k most expensive owned card printings."""
+def top_owned(conn, k, set_name=None):
+    """(name, price) of the k most expensive owned card printings, optionally within one set."""
     rows = conn.execute(f"""select c.name, p.market_price from
         (select product_id, printing_id from {OWNED} group by 1, 2) h
         join tcgplayer.prices p on p.product_id=h.product_id and p.printing_id=h.printing_id and p.price_date=%s
-        join tcgplayer.cards c on c.product_id=h.product_id
-        where p.market_price is not null order by p.market_price desc, c.product_id limit %s""", (latest(conn), k)).fetchall()
+        join tcgplayer.cards c on c.product_id=h.product_id join tcgplayer.sets s using (set_id)
+        where p.market_price is not null and (%s::text is null or s.name=%s)
+        order by p.market_price desc, c.product_id limit %s""", (latest(conn), set_name, set_name, k)).fetchall()
     return [(n, float(v)) for n, v in rows]
 
 

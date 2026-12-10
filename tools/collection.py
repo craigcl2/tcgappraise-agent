@@ -17,6 +17,8 @@ def get_collection_value(ctx, date: str | None = None, breakdown: str | None = N
     d, err = resolve_date(conn, date)
     if err:
         return {"error": err}
+    if breakdown == "none":
+        breakdown = None
     if breakdown not in (None, "", "generation", "set"):
         return {"error": "breakdown must be 'generation' or 'set'."}
     pos = owned_positions(ctx)
@@ -61,9 +63,12 @@ def collection_value_history(ctx, days: int = 90, points: int = 30) -> dict:
     except (TypeError, ValueError):
         return {"error": "days and points must be numbers."}
     end, _ = resolve_date(conn, None)
+    # If there is no price run exactly `days` ago, start from the one before it, as the other tools do.
+    target = end - dt.timedelta(days=days)
     dates = [r[0] for r in conn.execute(
-        "select distinct price_date from tcgplayer.import_runs where status='succeeded' "
-        "and price_date between %s and %s order by 1", (end - dt.timedelta(days=days), end)).fetchall()]
+        "select distinct price_date from tcgplayer.import_runs where status='succeeded' and price_date <= %s "
+        "and price_date >= coalesce((select max(price_date) from tcgplayer.import_runs "
+        "where status='succeeded' and price_date <= %s), %s) order by 1", (end, target, target)).fetchall()]
     if len(dates) < 2:
         return {"error": "Not enough price days in that period."}
     sample = _sample(dates, points)

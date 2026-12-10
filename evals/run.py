@@ -3,6 +3,7 @@
 Writes details (which include private figures) to evals/results/ (git-ignored) and prints a summary.
 """
 import argparse
+import dataclasses
 import datetime as dt
 import json
 import statistics
@@ -11,10 +12,12 @@ from pathlib import Path
 
 import httpx
 
+from agent import bedrock
 from agent.loop import DEFAULT_MODEL, OLLAMA_HOST, run_agent
 from tools.context import ToolContext
 
 from .cases import CASES
+from .cases_more import MORE
 from .grade import grade
 
 OUT = Path("evals/results")
@@ -52,28 +55,32 @@ def summarize(rows: list[dict]) -> str:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", nargs="+", default=[DEFAULT_MODEL, "llama3.1:8b"])
+    ap.add_argument("--models", nargs="+", default=[DEFAULT_MODEL])
     ap.add_argument("--all-wordings", action="store_true", help="run every wording, not just the first")
     ap.add_argument("--today", nargs="+", type=dt.date.fromisoformat, default=[dt.date.today()],
                     help="date(s) told to the model; several test date sensitivity")
     ap.add_argument("--only", nargs="+", help="case ids")
+    ap.add_argument("--full", action="store_true", help="100 questions: every wording of cases.py plus cases_more.py")
     a = ap.parse_args()
 
     ctx = ToolContext.open()
-    cases = [c for c in CASES if not a.only or c["id"] in a.only]
+    website = dataclasses.replace(ctx, scope=dataclasses.replace(ctx.scope, current_only=True))
+    a.all_wordings = a.all_wordings or a.full
+    cases = [c for c in CASES + (MORE if a.full or a.only else []) if not a.only or c["id"] in a.only]
     expected = {c["id"]: c["expect"](ctx.conn) for c in cases}   # computed fresh, before any model runs
     OUT.mkdir(parents=True, exist_ok=True)
     stamp = f"{dt.datetime.now():%Y%m%d-%H%M%S}"
     rows = []
     with (OUT / f"{stamp}.jsonl").open("w", encoding="utf-8") as f:
         for model in a.models:
-            httpx.post(f"{OLLAMA_HOST}/api/chat", timeout=900, json={            # load before timing
-                "model": model, "messages": [{"role": "user", "content": "hi"}], "stream": False,
-                "think": False, "options": {"num_ctx": 8192}}).raise_for_status()
+            if not bedrock.handles(model):
+                httpx.post(f"{OLLAMA_HOST}/api/chat", timeout=900, json={        # load before timing
+                    "model": model, "messages": [{"role": "user", "content": "hi"}], "stream": False,
+                    "think": False, "options": {"num_ctx": 8192}}).raise_for_status()
             for c in cases:
                 for q in c["questions"] if a.all_wordings else c["questions"][:1]:
                     for today in a.today:
-                        r = run_agent(ctx, q, model=model, today=today)
+                        r = run_agent(website if c.get("current_only") else ctx, q, model=model, today=today)
                         row = {"model": model, "id": c["id"], "category": c["category"], "question": q,
                                "today": str(today), "failures": grade(c, expected[c["id"]], r),
                                **{k: r[k] for k in ("answer", "stopped", "tools_used", "tool_errors",

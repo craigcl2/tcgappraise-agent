@@ -3,6 +3,8 @@
 Local mode reads the original single-user tables written by the downloader. Site mode reads the per-user
 `app` tables for exactly one user. The user id is validated as a UUID and comes from the login session,
 never from the model or from tool arguments.
+
+`current_only` withholds price history. It is on for every website user and off for the local collection.
 """
 import uuid
 from dataclasses import dataclass
@@ -13,6 +15,7 @@ class Scope:
     holdings: str = "collection.holdings"
     matches: str = "collection.card_matches"
     user_id: str | None = None
+    current_only: bool = False
 
     @classmethod
     def local(cls) -> "Scope":
@@ -20,7 +23,8 @@ class Scope:
 
     @classmethod
     def for_user(cls, user_id) -> "Scope":
-        return cls("app.holdings", "app.card_matches", str(uuid.UUID(str(user_id))))   # ValueError if not a UUID
+        uid = str(uuid.UUID(str(user_id)))                      # ValueError if not a UUID
+        return cls("app.holdings", "app.card_matches", uid, current_only=True)
 
     def owned_sql(self) -> str:
         """Subquery with one row per holdings row: card_key, variant, quantity, product_id, printing_id, confidence."""
