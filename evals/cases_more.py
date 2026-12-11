@@ -101,6 +101,8 @@ MORE = [
          "What does a 1st Edition Neo Genesis Lugia 9/111 go for?"),
     _one("p_dzard", "price", PRICE, _price(ROCKET, "04/82", "Dark Charizard (4)", "Unlimited Holofoil"),
          "What's the Unlimited holo Dark Charizard 4/82 from Team Rocket worth?"),
+    _one("p_dzard_21", "price", PRICE, _price(ROCKET, "21/82", "Dark Charizard (21)", "1st Edition"),
+         "What is a 1st Edition Team Rocket Dark Charizard 21/82 worth?"),
     _one("p_raichu_past", "price", PRICE, _price(BASE, "014/102", "Raichu", on="2025-06-01"),
          "What was Base Set Raichu 14/102 worth on 2025-06-01?"),
     _one("p_alakazam_typo", "price", PRICE, _price(BASE, "001/102", "Alakazam"), "pirce of alakazm 1/102 base set"),
