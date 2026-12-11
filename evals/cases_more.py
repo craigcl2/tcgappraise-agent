@@ -51,6 +51,10 @@ def _top_total(c):
     return {"money": [[total]], "text": [[base_name(name)]]}
 
 
+def _top_owned_sum(k):
+    return lambda c: {"money": [[T.top_owned_sum(c, k)]]}
+
+
 def _missing_count(set_name):
     def f(c):
         n = len(T.missing(c, set_name))
@@ -141,6 +145,8 @@ MORE = [
          "What are my three most expensive Team Rocket cards?"),
     _one("o_total", "owned", ["owned_cards"], _top_total,
          "Counting all my copies, which single card adds the most to my collection's value?"),
+    _one("o_top10_sum", "owned", ["owned_cards"], _top_owned_sum(10),
+         "What are my 10 most valuable cards worth altogether?"),
     # missing
     _one("x_base_count", "missing", ["missing_cards"], _missing_count(BASE), "How many Base Set cards am I missing?"),
     _one("x_fossil_count", "missing", ["missing_cards"], _missing_count(FOSSIL), "Do I have the complete Fossil set?"),

@@ -9,6 +9,19 @@ BASIS = ("Value = cards I own now x that day's TCGplayer market price (confident
          "Excludes duplicate copies and sealed. Past values use today's holdings, not what I owned then.")
 PERIODS = {"week": 7, "month": 30, "quarter": 90, "half_year": 182, "year": 365}
 
+# Why owned cards are left out of the value. Plain names: "low" once read as "low-priced" when it means low confidence.
+REASONS = {"unmatched": "unmatched", "low": "low_confidence_match", "approximate": "approximate_match",
+           "no_printing": "no_matching_printing", "no_price_that_day": "no_price_that_day"}
+REASONS_NOTE = ("Cards not valued, by reason: unmatched = no card found; low_confidence_match and approximate_match = "
+                "a match too uncertain to price; no_matching_printing = the card is known but not that printing; "
+                "no_price_that_day = no TCGplayer price on that date. None means a low price.")
+GENERATION_NOTES = {0: "miscellaneous cards", 10: "Mega Evolution"}
+
+
+def generation_label(n) -> str:
+    return f"Generation {n}" + (f" ({GENERATION_NOTES[n]})" if n in GENERATION_NOTES else "")
+
+
 _UNNEST = "unnest(%s::bigint[], %s::smallint[], %s::int[]) h(product_id, printing_id, q)"
 
 
@@ -37,10 +50,11 @@ def get_collection_value(ctx, date: str | None = None, breakdown: str | None = N
     out = {"as_of": str(d), "market_value_usd": money(market or 0), "low_value_usd": money(low or 0),
            "cards_owned": total, "cards_valued": int(priced_q or 0),
            "cards_not_valued": total - int(priced_q or 0),
-           "not_valued_reasons": {k: v for k, v in status.items() if k != "valued"} |
-                                 ({"no_price_that_day": status.get("valued", 0) - int(priced_q or 0)}
-                                  if status.get("valued", 0) - int(priced_q or 0) else {}),
-           "basis": BASIS}
+           "not_valued_reasons": {REASONS.get(k, k): v for k, v in (
+                                     {k: v for k, v in status.items() if k != "valued"} |
+                                     ({"no_price_that_day": status.get("valued", 0) - int(priced_q or 0)}
+                                      if status.get("valued", 0) - int(priced_q or 0) else {})).items()},
+           "not_valued_note": REASONS_NOTE, "basis": BASIS}
     if breakdown:
         key = "s.generation" if breakdown == "generation" else "s.name"
         rows = conn.execute(
@@ -49,7 +63,8 @@ def get_collection_value(ctx, date: str | None = None, breakdown: str | None = N
             "join tcgplayer.cards c on c.product_id=h.product_id join tcgplayer.sets s on s.set_id=c.set_id "
             f"where p.market_price is not null group by 1 order by 2 desc limit 15", (*args, d)).fetchall()
         out["breakdown_by"] = breakdown
-        out["breakdown"] = [{breakdown: r[0], "value_usd": money(r[1]), "cards": int(r[2])} for r in rows]
+        out["breakdown"] = [{breakdown: r[0], "value_usd": money(r[1]), "cards": int(r[2]),
+                             **({"label": generation_label(r[0])} if breakdown == "generation" else {})} for r in rows]
         if len(rows) == 15:
             out["breakdown_note"] = "Top 15 only."
     return out
@@ -190,4 +205,7 @@ def owned_cards(ctx, sort_by: str = "price", direction: str = "highest", limit: 
             "cards_ranked": rows[0][8] if rows else 0,
             "cards": [{"product_id": r[0], "name": r[1], "number": r[2], "set": r[3], "printing": r[4],
                        "quantity": r[5], "price_usd": money(r[6]), "total_value_usd": money(r[7])} for r in rows],
-            "note": "Market prices; only cards with a confident match and a current price are ranked."}
+            # Models add up a list badly, and the dollar check rejects a sum no tool returned.
+            "listed_cards_total_value_usd": money(sum(r[7] for r in rows)),
+            "note": "Market prices; only cards with a confident match and a current price are ranked. "
+                    "listed_cards_total_value_usd is the combined value (price x quantity) of the cards listed."}

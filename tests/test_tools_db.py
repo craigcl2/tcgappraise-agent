@@ -135,3 +135,15 @@ def test_list_sets(ctx):
     names = [s["name"] for s in L.list_sets(ctx, "brilliant stars")["sets"]]
     assert any("Brilliant Stars" in n for n in names)
     assert L.list_sets(ctx, "zzzzqqqq")["sets"] == []
+
+
+def test_not_valued_reasons_have_plain_names_and_an_explanation(ctx):
+    r = C.get_collection_value(ctx)
+    assert set(r["not_valued_reasons"]) <= set(C.REASONS.values())
+    assert "low" not in r["not_valued_reasons"] and "None means a low price" in r["not_valued_note"]
+
+
+def test_generation_labels_name_the_odd_ones():
+    assert C.generation_label(3) == "Generation 3"
+    assert C.generation_label(10) == "Generation 10 (Mega Evolution)"
+    assert C.generation_label(0) == "Generation 0 (miscellaneous cards)"

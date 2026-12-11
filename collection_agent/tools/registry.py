@@ -65,6 +65,7 @@ TOOLS = [
        "List MY cards ranked by current market price or by total value (price x quantity). Use for any question "
        "about my most or least expensive card(s): 'the single most expensive card I own' (limit 1), 'top 10 cards', "
        "'my cheapest cards', 'most valuable cards in a set'. You cannot know which cards I own without it. "
+       "It also returns the combined value of the cards it lists: use that for 'what are my top 10 worth altogether'. "
        "Not for the price of a card I name, such as 'my Pikachu': use search_cards, and if several cards match, ask which one.",
        {"sort_by": {"type": "string", "enum": ["price", "total_value"], "description": "Default price."},
         "direction": {"type": "string", "enum": ["highest", "lowest"], "description": "Default highest."},

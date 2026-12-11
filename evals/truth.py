@@ -88,6 +88,14 @@ def top_owned_total(conn):
     return name, float(total)
 
 
+def top_owned_sum(conn, k):
+    """Combined value (price x quantity) of the k owned card printings that add the most value."""
+    rows = conn.execute(f"""select p.market_price * o.q from {OWNED}
+        join tcgplayer.prices p on p.product_id=o.product_id and p.printing_id=o.printing_id and p.price_date=%s
+        where p.market_price is not null order by 1 desc, o.product_id limit %s""", (latest(conn), k)).fetchall()
+    return sum(float(r[0]) for r in rows)
+
+
 def card_range(conn, pid, n, printing=None):
     rows = conn.execute("select p.price_date, p.market_price from tcgplayer.prices p join tcgplayer.printings pr "
                         "using (printing_id) where p.product_id=%s and (%s::text is null or pr.name=%s) "

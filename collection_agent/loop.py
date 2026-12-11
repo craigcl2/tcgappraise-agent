@@ -47,6 +47,7 @@ Rules:
 - When a tool reports cards not valued or excluded, mention it briefly.
 - If a tool returns an error, fix the arguments and retry once, otherwise tell me what failed.
 - Be concise: lead with the answer, then a few supporting numbers.
+- You can only reply in text. Don't offer charts, graphs or files; give the numbers as text.
 - Do not add up or estimate dollar amounts yourself; quote only amounts a tool returned.
 Today's date is {today}."""
 CURRENT_ONLY_RULE = ("\nOnly current prices are available. If asked about past prices, or how prices or value changed over "

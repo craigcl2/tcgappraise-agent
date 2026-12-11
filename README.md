@@ -48,7 +48,7 @@ Questions are scored against answers computed straight from the database with se
 | Website mode, should decline history | 5 / 7 | 7 / 7 |
 | Median answer time | 10.8 s | 1.4 s |
 
-The local model ran on a laptop with an 8 GB RTX 4070. Scores can move by a question or two between runs. The question set has since grown to 102.
+The local model ran on a laptop with an 8 GB RTX 4070. Scores can move by a question or two between runs. The question set has since grown to 103.
 
 ## Known limits
 

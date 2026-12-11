@@ -93,7 +93,9 @@ def test_each_user_sees_only_their_own(open_ctx, user, value, cards):
     ctx = open_ctx(user)
     v = call_tool(ctx, "get_collection_value", {"breakdown": "set"})
     assert v["market_value_usd"] == value and sum(b["value_usd"] for b in v["breakdown"]) == value
-    assert names(call_tool(ctx, "owned_cards", {"limit": 50})) == cards
+    listed = call_tool(ctx, "owned_cards", {"limit": 50})
+    assert names(listed) == cards
+    assert listed["listed_cards_total_value_usd"] == value          # the tool adds them up, not the model
     assert names(call_tool(ctx, "owned_cards", {"direction": "lowest", "sort_by": "total_value"})) == cards
 
 
