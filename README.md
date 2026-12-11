@@ -100,7 +100,7 @@ with ctx.session():
     answer = run_agent(ctx, question, model="bedrock:qwen.qwen3-32b")["answer"]
 ```
 
-The per-user tables are in `collection_agent/sql/app_schema.sql`. Logs, which include questions and answers, go to `AGENT_LOG_DIR` (default `logs/`).
+The per-user tables are in `collection_agent/sql/app_schema.sql`. Logs, which include questions and answers, go to `AGENT_LOG_DIR` (default `logs/`). Set `AGENT_LOG_CONTENT=0` to log only counts and timings.
 
 ## Layout
 

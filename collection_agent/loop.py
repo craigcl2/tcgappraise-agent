@@ -53,6 +53,11 @@ CURRENT_ONLY_RULE = ("\nOnly current prices are available. If asked about past p
                      "time, say that isn't available. Don't answer it from memory or present a current price as a past one.")
 
 
+# What may be logged with AGENT_LOG_CONTENT=0: counts and timings, no questions, answers, arguments or results.
+_CONTENT_FREE = {"iteration", "seconds", "name", "stopped", "iterations", "tool_calls", "tool_errors",
+                 "guard_rejections", "text_tool_calls"}
+
+
 class RunLog:
     def __init__(self, model: str):
         LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -61,6 +66,8 @@ class RunLog:
         self.model = model
 
     def write(self, kind: str, **data):
+        if os.environ.get("AGENT_LOG_CONTENT", "1") == "0":     # for hosts that must not keep card data
+            data = {k: v for k, v in data.items() if k in _CONTENT_FREE and not isinstance(v, (list, dict))}
         rec = {"ts": dt.datetime.now().isoformat(timespec="milliseconds"), "run": self.run_id,
                "model": self.model, "kind": kind, **data}
         with self.path.open("a", encoding="utf-8") as f:
