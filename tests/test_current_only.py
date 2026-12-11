@@ -1,7 +1,7 @@
 """Website mode offers and mentions current prices only. No database needed."""
-from agent import loop
-from tools.registry import HISTORY_TOOLS, TOOLS, ollama_specs
-from tools.scope import Scope
+from collection_agent import loop
+from collection_agent.tools.registry import HISTORY_TOOLS, TOOLS, ollama_specs
+from collection_agent.tools.scope import Scope
 
 
 def test_tool_list():

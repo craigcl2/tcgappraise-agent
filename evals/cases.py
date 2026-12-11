@@ -7,7 +7,7 @@ Expectation keys:
 
 Cases marked current_only run as a website user would, with no price history.
 """
-from tools.normalize import base_name
+from collection_agent.tools.normalize import base_name
 
 from . import truth as T
 

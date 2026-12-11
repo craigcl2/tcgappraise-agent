@@ -1,7 +1,7 @@
 """Pure-logic tests for the price/collection helpers (no database)."""
 import pytest
 
-from tools.prices import _sample, _types, resolve_printing
+from collection_agent.tools.prices import _sample, _types, resolve_printing
 
 PRINTINGS = [(11, "Holofoil", None), (77, "Reverse Holofoil", None), (79, "1st Edition Holofoil", None), (10, "Normal", None)]
 

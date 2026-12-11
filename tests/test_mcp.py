@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from tools.registry import TOOLS
+from collection_agent.tools.registry import TOOLS
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")

@@ -4,7 +4,7 @@ search_cards flags two cards with the same name in one set, but a model can igno
 pick one. So the price tools are refused for those cards until the user's own words say which.
 The check uses the user's question, not the model's search text, which may add a number.
 """
-from tools.search import choice_note, search_cards
+from collection_agent.tools.search import choice_note, search_cards
 
 PRICE_TOOLS = ("get_card_price", "card_price_history")
 

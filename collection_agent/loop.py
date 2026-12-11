@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 from dotenv import load_dotenv
 
-from tools.registry import call_tool, ollama_specs
+from collection_agent.tools.registry import call_tool, ollama_specs
 
 from . import bedrock
 from .choice import needs_choice
@@ -32,7 +32,7 @@ NO_LOOKUP_CORRECTION = ("Your draft states dollar amounts ({bad}) but you have n
                         "reply with only the answer to the original question, without mentioning this check.")
 REFUSAL = ("I couldn't verify the model's answer against the database, so I'm not showing it. "
            "Try rephrasing the question or asking for one thing at a time.")
-LOG_DIR = Path("logs")
+LOG_DIR = Path(os.environ.get("AGENT_LOG_DIR", "logs"))
 _TEXT_CALL = re.compile(r'\{\s*"name"\s*:\s*"\w+"\s*,\s*"(?:parameters|arguments)"\s*:')
 TEXT_CALL_CORRECTION = ("You wrote a tool call as text, so it did not run. Make the call through the tool interface, using "
                         "only the listed tools and parameter names. This is an automatic check, not the user: do not mention it.")
@@ -55,7 +55,7 @@ CURRENT_ONLY_RULE = ("\nOnly current prices are available. If asked about past p
 
 class RunLog:
     def __init__(self, model: str):
-        LOG_DIR.mkdir(exist_ok=True)
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
         self.path = LOG_DIR / f"agent-{dt.datetime.now():%Y%m%d}.jsonl"
         self.run_id = dt.datetime.now().strftime("%H%M%S%f")
         self.model = model

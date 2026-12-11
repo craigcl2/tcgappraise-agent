@@ -1,7 +1,7 @@
 """Score one agent run against a case's expectations."""
 import re
 
-from agent.guard import extract_amounts
+from collection_agent.guard import extract_amounts
 
 _ASK = re.compile(r"\?|\bwhich\b|\bspecify\b|\blet me know\b", re.I)
 _NOTFOUND = re.compile(r"\bnot (?:be )?(?:find|found)\b|couldn.t find|could not find|\bno (?:card|match|result)|"

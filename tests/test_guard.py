@@ -1,8 +1,8 @@
 """Guard and loop tests with a fake model and fake tools. All figures are made up."""
 import pytest
 
-from agent import loop
-from agent.guard import extract_amounts, tool_amounts, unverified
+from collection_agent import loop
+from collection_agent.guard import extract_amounts, tool_amounts, unverified
 
 
 def test_extract_amounts():

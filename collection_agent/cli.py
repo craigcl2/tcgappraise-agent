@@ -1,7 +1,7 @@
-"""python -m agent.cli [--model NAME] [question ...]   (no question = interactive chat)"""
+"""python -m collection_agent.cli [--model NAME] [question ...]   (no question = interactive chat)"""
 import argparse
 
-from tools.context import ToolContext
+from collection_agent.tools.context import ToolContext
 
 from .loop import DEFAULT_MODEL, run_agent
 

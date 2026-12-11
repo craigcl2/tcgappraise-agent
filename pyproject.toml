@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "collection-agent"
+version = "0.1.0"
+description = "Tool-calling agent for a Pokémon card collection and TCGplayer prices"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "psycopg[binary]>=3.2",
+    "python-dotenv>=1.0",
+    "rapidfuzz>=3.9",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=2,<3"]
+dev = ["pytest>=8.0"]
+
+[tool.setuptools.packages.find]
+include = ["collection_agent*"]
+
+[tool.setuptools.package-data]
+collection_agent = ["sql/*.sql"]

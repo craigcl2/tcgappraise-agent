@@ -1,7 +1,7 @@
 """The Bedrock translation layer, with a fake HTTP call. No network, no real key."""
 import json
 
-from agent import bedrock, loop
+from collection_agent import bedrock, loop
 
 
 class Reply:

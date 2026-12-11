@@ -14,10 +14,10 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from tools.catalog import Catalog
-from tools.context import ToolContext
-from tools.registry import NO_HISTORY, call_tool
-from tools.scope import Scope
+from collection_agent.tools.catalog import Catalog
+from collection_agent.tools.context import ToolContext
+from collection_agent.tools.registry import NO_HISTORY, call_tool
+from collection_agent.tools.scope import Scope
 
 ROOT = Path(__file__).resolve().parent.parent
 A = "00000000-0000-0000-0000-00000000000a"
@@ -50,7 +50,7 @@ def server(tmp_path_factory):
     try:
         with psycopg.connect(url, autocommit=True) as c:
             c.execute((ROOT / "tests" / "fake_catalog.sql").read_text(encoding="utf-8"))
-            c.execute((ROOT / "sql" / "app_schema.sql").read_text(encoding="utf-8"))
+            c.execute((ROOT / "collection_agent" / "sql" / "app_schema.sql").read_text(encoding="utf-8"))
             for user, key, pid, qty in [(A, "k1", 1, 1), (A, "k2", 2, 2), (B, "k1", 4, 1), (B, "k2", 3, 1)]:
                 # A and B deliberately reuse the same card keys: a join that ignored user_id would mix them.
                 c.execute("insert into app.holdings values (%s, %s, 'Have', %s)", (user, key, qty))

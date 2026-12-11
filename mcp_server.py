@@ -16,9 +16,9 @@ import mcp.types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from tools.context import ToolContext
-from tools.db import latest_date
-from tools.registry import TOOLS, call_tool
+from collection_agent.tools.context import ToolContext
+from collection_agent.tools.db import latest_date
+from collection_agent.tools.registry import TOOLS, call_tool
 
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 INSTRUCTIONS = (

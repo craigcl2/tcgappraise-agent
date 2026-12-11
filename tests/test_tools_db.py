@@ -12,8 +12,8 @@ from dotenv import load_dotenv
 load_dotenv(".env")
 pytestmark = pytest.mark.skipif(not os.environ.get("AGENT_DATABASE_URL"), reason="no database configured")
 
-from tools import collection as C, lookup as L, prices as P  # noqa: E402
-from tools.context import ToolContext  # noqa: E402
+from collection_agent.tools import collection as C, lookup as L, prices as P  # noqa: E402
+from collection_agent.tools.context import ToolContext  # noqa: E402
 
 
 @pytest.fixture(scope="module")

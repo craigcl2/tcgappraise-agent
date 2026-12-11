@@ -5,7 +5,7 @@ worked out from the database when the eval runs, so nothing from the collection 
 """
 import datetime as dt
 
-from tools.normalize import base_name
+from collection_agent.tools.normalize import base_name
 
 from . import truth as T
 from .cases import CARD_HIST, HISTORY, PRICE, VALUE, _change, _mover, case, pct

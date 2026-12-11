@@ -3,10 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent.choice import needs_choice
-from tools.catalog import Catalog
-from tools.normalize import base_name, compact, norm_number, tag_words
-from tools.search import search_cards
+from collection_agent.choice import needs_choice
+from collection_agent.tools.catalog import Catalog
+from collection_agent.tools.normalize import base_name, compact, norm_number, tag_words
+from collection_agent.tools.search import search_cards
 
 SETS = {1: ("Base Set", "BS"), 2: ("Base Set (Shadowless)", "BSS"), 3: ("Jungle", "JU"),
         4: ("SWSH09: Brilliant Stars", "BRS"), 5: ("XY - Flashfire", "FLF"),

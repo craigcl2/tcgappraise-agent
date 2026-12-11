@@ -67,10 +67,10 @@ This needs a PostgreSQL database of cards, prices and holdings that is built by 
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 copy .env.example .env    # then fill it in
-.venv\Scripts\python -m agent.cli
+.venv\Scripts\python -m collection_agent.cli
 ```
 
-Create the read-only database role with `sql/create_readonly_role.sql`.
+Create the read-only database role with `collection_agent/sql/create_readonly_role.sql`.
 
 Tests use made-up data. The isolation tests start a throwaway PostgreSQL server, so they need the PostgreSQL binaries installed:
 
@@ -84,13 +84,31 @@ The evaluation needs the real database. `--full` runs the whole question set:
 .venv\Scripts\python -m evals.run --full
 ```
 
+## Using it from another project
+
+The agent installs as a package, `collection_agent`:
+
+```powershell
+pip install git+https://github.com/craigcl2/tcgappraise-agent.git
+```
+
+```python
+from collection_agent import Scope, ToolContext, run_agent
+
+ctx = ToolContext.open(database_url, scope=Scope.for_user(user_id))
+with ctx.session():
+    answer = run_agent(ctx, question, model="bedrock:qwen.qwen3-32b")["answer"]
+```
+
+The per-user tables are in `collection_agent/sql/app_schema.sql`. Logs, which include questions and answers, go to `AGENT_LOG_DIR` (default `logs/`).
+
 ## Layout
 
 | Folder | Contents |
 |---|---|
-| `agent/` | the loop, the dollar check, the Bedrock connector, the command-line chat |
-| `tools/` | the tools, and the only code that knows the database layout |
+| `collection_agent/` | the loop, the dollar check, the Bedrock connector, the command-line chat |
+| `collection_agent/tools/` | the tools, and the only code that knows the database layout |
+| `collection_agent/sql/` | database roles and the per-user tables |
 | `evals/` | questions, ground-truth queries and grading |
 | `tests/` | unit and isolation tests |
-| `sql/` | database roles and the per-user tables |
 | `mcp_server.py` | the MCP server |

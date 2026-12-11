@@ -12,9 +12,9 @@ from pathlib import Path
 
 import httpx
 
-from agent import bedrock
-from agent.loop import DEFAULT_MODEL, OLLAMA_HOST, run_agent
-from tools.context import ToolContext
+from collection_agent import bedrock
+from collection_agent.loop import DEFAULT_MODEL, OLLAMA_HOST, run_agent
+from collection_agent.tools.context import ToolContext
 
 from .cases import CASES
 from .cases_more import MORE
