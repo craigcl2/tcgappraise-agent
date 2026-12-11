@@ -20,6 +20,18 @@ def test_resolve_printing(text, name):
     assert resolve_printing(PRINTINGS, text)[1] == name
 
 
+@pytest.mark.parametrize("text", ["1st Edition", "1st", "first edition"])
+def test_resolve_printing_holo_only_card(text):
+    avail = [(1, "Unlimited Holofoil", None), (2, "1st Edition Holofoil", None)]
+    assert resolve_printing(avail, text)[1] == "1st Edition Holofoil"
+    assert resolve_printing(avail, "Unlimited")[1] == "Unlimited Holofoil"
+
+
+def test_resolve_printing_prefers_exact_name_over_holo():
+    avail = [(1, "1st Edition Holofoil", None), (2, "1st Edition", None)]
+    assert resolve_printing(avail, "1st Edition")[1] == "1st Edition"
+
+
 def test_resolve_printing_unknown():
     assert resolve_printing(PRINTINGS, "shiny gold") is None
 

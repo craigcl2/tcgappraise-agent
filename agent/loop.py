@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from tools.registry import call_tool, ollama_specs
 
 from . import bedrock
+from .choice import needs_choice
 from .guard import extract_amounts, tool_amounts, unverified
 
 load_dotenv(".env")
@@ -154,7 +155,7 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
             fn = c.get("function", {})
             name, args = fn.get("name", ""), fn.get("arguments", {})
             t = time.time()
-            result = call_tool(ctx, name, args)
+            result = needs_choice(ctx, question, name, args) or call_tool(ctx, name, args)
             known |= tool_amounts(result)
             n_calls += 1
             if isinstance(result, dict) and "error" in result:

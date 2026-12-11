@@ -158,6 +158,7 @@ MORE = [
     _one("a_gengar", "ambiguous", [], ASK, "What's Gengar going for?"),
     _one("a_eevee", "ambiguous", [], ASK, "price of an eevee"),
     _one("a_my_zard", "ambiguous", [], ASK, "What is my Charizard worth?"),
+    _one("a_dark_zard", "ambiguous", [], ASK, "What is a 1st Edition Team Rocket Dark Charizard worth?"),
     # not found
     _one("n_flarbnog", "not_found", ["search_cards"], NOTFOUND, "What is Flarbnog 12/34 worth?"),
     _one("n_quixel", "not_found", ["search_cards"], NOTFOUND, "Price of the Base Set card called Quixelmander?"),

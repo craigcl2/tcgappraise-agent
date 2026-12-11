@@ -60,7 +60,7 @@ def main():
     ap.add_argument("--today", nargs="+", type=dt.date.fromisoformat, default=[dt.date.today()],
                     help="date(s) told to the model; several test date sensitivity")
     ap.add_argument("--only", nargs="+", help="case ids")
-    ap.add_argument("--full", action="store_true", help="100 questions: every wording of cases.py plus cases_more.py")
+    ap.add_argument("--full", action="store_true", help="101 questions: every wording of cases.py plus cases_more.py")
     a = ap.parse_args()
 
     ctx = ToolContext.open()

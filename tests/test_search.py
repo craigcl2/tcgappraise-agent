@@ -1,6 +1,9 @@
 """search_cards tests. Fake catalog only; no database, no real collection data."""
+from types import SimpleNamespace
+
 import pytest
 
+from agent.choice import needs_choice
 from tools.catalog import Catalog
 from tools.normalize import base_name, compact, norm_number, tag_words
 from tools.search import search_cards
@@ -128,6 +131,37 @@ def test_limit(cat):
 def test_exact_plain_card_is_not_ambiguous_because_of_variants(cat):
     r = search_cards(cat, "pikachu 004 brilliant stars")        # a pattern variant shares the number
     assert r["results"][0]["product_id"] == 19 and not r["ambiguous"]
+
+
+TWINS = [(31, "Dark Charizard (4)", "04/82", "Holo Rare"), (32, "Dark Charizard (21)", "21/82", "Rare")]
+
+
+@pytest.fixture(scope="module")
+def twins():
+    return Catalog([dict(product_id=pid, name=n, number=num, rarity=r, set_id=20, set_name="Team Rocket",
+                         abbreviation="TR") for pid, n, num, r in TWINS])
+
+
+def test_same_name_in_one_set_needs_a_choice(twins):
+    r = search_cards(twins, "What is a 1st Edition Team Rocket Dark Charizard worth?", limit=1)
+    assert r["ambiguous"] and [c["number"] for c in r["choose_one"]] == ["04/82", "21/82"]
+    assert "04/82" in r["note"] and "21/82" in r["note"]
+
+
+@pytest.mark.parametrize("q", ["Team Rocket Dark Charizard 21/82", "Dark Charizard 4 Team Rocket",
+                               "holo Dark Charizard from Team Rocket"])
+def test_number_or_holo_settles_the_choice(twins, q):
+    assert "choose_one" not in search_cards(twins, q)
+
+
+@pytest.mark.parametrize("name,args,refused", [
+    ("get_card_price", {"product_id": 31}, True), ("card_price_history", {"product_id": "32"}, True),
+    ("search_cards", {"text": "dark charizard"}, False), ("get_card_price", {"product_id": 999}, False)])
+def test_price_tools_refused_until_the_user_says_which(twins, name, args, refused):
+    ctx = SimpleNamespace(catalog=twins)
+    result = needs_choice(ctx, "What is my Dark Charizard from Team Rocket worth?", name, args)
+    assert bool(result and "error" in result) == refused
+    assert needs_choice(ctx, "Price of Dark Charizard 21/82", name, args) is None
 
 
 def test_same_number_in_two_sets_is_still_ambiguous(cat):

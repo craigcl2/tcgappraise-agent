@@ -137,11 +137,35 @@ def search_cards(cat: Catalog, text: str, set_name: str | None = None, limit: in
     out = {"results": results, "ambiguous": ambiguous,
            "parsed": {"number": p["number"] and f"{p['number'][0]}{p['number'][1]}{p['number'][2]}",
                       "set": sorted({cat.set_names[i] for i in hint})[:3] if hint else None}}
+    choose = [] if p["number"] else _same_name_in_set(scored, words(text or ""))
     if not results:
         out["note"] = "No card matched. Try the card name alone, or add the set or number."
+    elif choose:
+        out.update(ambiguous=True, choose_one=choose, note=choice_note(choose))
     elif ambiguous:
         out["note"] = "Several cards match about equally. Ask for the set or card number."
     return out
+
+
+def _same_name_in_set(scored: list, query_words: list) -> list[dict]:
+    """Cards the query can't tell apart: same name, same set as the best match, different numbers."""
+    if not scored:
+        return []
+    best_score, _, best, _ = scored[0]
+    peers = [c for sc, _, c, _ in scored
+             if c.set_id == best.set_id and c.base_compact == best.base_compact and best_score - sc < 8]
+    if "holo" in query_words and "reverse" not in query_words:
+        peers = [c for c in peers if "holo" in words(c.rarity or "")] or peers
+    if len({c.num for c in peers}) < 2:
+        return []
+    return [{"product_id": c.product_id, "name": c.name, "set": c.set_name, "number": c.number, "rarity": c.rarity}
+            for c in sorted(peers, key=lambda c: (c.num or ("", 0, ""), c.product_id))]
+
+
+def choice_note(choose: list[dict]) -> str:
+    cards = "; ".join(f"{c['name']} number {c['number']} ({c['rarity']})" for c in choose)
+    return (f"More than one card in {choose[0]['set']} has this name: {cards}. "
+            "Ask which one they mean. Do not pick one.")
 
 
 if __name__ == "__main__":

@@ -28,9 +28,11 @@ def _printings(conn, product_id):
 def resolve_printing(available, text):
     """available: [(id, name, last_date)]. Returns (row or None)."""
     key = _ALIASES.get(compact(text), compact(text))
-    for r in available:
-        if compact(r[1]) == key:
-            return r
+    # Some cards only exist as holos: "1st Edition" then means "1st Edition Holofoil".
+    for k in (key, key + "holofoil"):
+        for r in available:
+            if compact(r[1]) == k:
+                return r
     best = max(available, key=lambda r: fuzz.ratio(compact(r[1]), key), default=None)
     return best if best and fuzz.ratio(compact(best[1]), key) >= 80 else None
 
