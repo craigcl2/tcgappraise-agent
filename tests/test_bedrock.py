@@ -12,7 +12,7 @@ class Reply:
         self.message = message
 
     def json(self):
-        return {"choices": [{"message": self.message}]}
+        return {"choices": [{"message": self.message}], "usage": {"prompt_tokens": 100, "completion_tokens": 7}}
 
 
 def test_tool_round_trip(monkeypatch, tmp_path):
@@ -35,6 +35,7 @@ def test_tool_round_trip(monkeypatch, tmp_path):
     r = loop.run_agent(None, "Price?", model="bedrock:some.model")
 
     assert r["answer"] == "It is $5.00." and r["tools_used"] == ["get_card_price"]
+    assert r["tokens"] == (200, 14)                              # two model calls
     url, kw = sent[1]
     assert url == "https://bedrock-mantle.us-west-2.api.aws/v1/chat/completions"
     assert kw["headers"] == {"Authorization": "Bearer fake-key"}

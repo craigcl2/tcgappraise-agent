@@ -55,7 +55,7 @@ CURRENT_ONLY_RULE = ("\nOnly current prices are available. If asked about past p
 
 # What may be logged with AGENT_LOG_CONTENT=0: counts and timings, no questions, answers, arguments or results.
 _CONTENT_FREE = {"iteration", "seconds", "name", "stopped", "iterations", "tool_calls", "tool_errors",
-                 "guard_rejections", "text_tool_calls"}
+                 "guard_rejections", "text_tool_calls", "tokens_in", "tokens_out"}
 
 
 class RunLog:
@@ -85,7 +85,7 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
 
     Pass the previous result's `amounts` as `known_amounts` along with `history`.
     Returns {answer, stopped, iterations, tool_calls, tool_errors, guard_rejections, unverified,
-    seconds, messages, amounts}.
+    seconds, tokens (input, output; 0 if the model doesn't report them), messages, amounts}.
     """
     log = RunLog(model)
     messages = list(history or [])
@@ -99,6 +99,7 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     specs = ollama_specs(current_only)
     t0 = time.time()
     n_calls = n_errors = n_rejected = n_text_calls = 0
+    tokens_in = tokens_out = 0
     known = set(known_amounts or ()) | {v for _, v, _ in extract_amounts(question)}
     scaffolding = []          # rejected drafts and corrections, removed from history afterwards
     bad: list[str] = []
@@ -118,13 +119,17 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
                     retry_thinking = body["think"] = False      # this model has no reasoning mode
                     r = httpx.post(f"{OLLAMA_HOST}/api/chat", json=body, timeout=timeout)
                 r.raise_for_status()
-                msg = r.json()["message"]
+                body_out = r.json()
+                msg = body_out["message"]
+                msg["usage"] = (body_out.get("prompt_eval_count") or 0, body_out.get("eval_count") or 0)
         except Exception as e:
             log.write("model_error", iteration=it, error=repr(e))
             answer, stopped = f"Model call failed: {e}", "model_error"
             break
         log.write("model", iteration=it, seconds=round(time.time() - t, 2), content=msg.get("content"),
                   tool_calls=msg.get("tool_calls"))
+        used = msg.get("usage") or (0, 0)
+        tokens_in, tokens_out = tokens_in + used[0], tokens_out + used[1]
         messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")})
         calls = msg.get("tool_calls") or []
         if not calls:
@@ -180,9 +185,10 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     messages = [m for m in messages if not any(m is x for x in scaffolding)]
     secs = round(time.time() - t0, 2)
     log.write("answer", text=answer, stopped=stopped, iterations=it, tool_calls=n_calls, tool_errors=n_errors,
-              guard_rejections=n_rejected, text_tool_calls=n_text_calls, seconds=secs)
+              guard_rejections=n_rejected, text_tool_calls=n_text_calls, seconds=secs,
+              tokens_in=tokens_in, tokens_out=tokens_out)
     return {"answer": answer, "stopped": stopped, "iterations": it, "tool_calls": n_calls,
             "tool_errors": n_errors, "guard_rejections": n_rejected, "text_tool_calls": n_text_calls,
             "tools_used": [c["function"]["name"] for m in messages[start:] for c in m.get("tool_calls") or []],
             "unverified": bad if stopped == "unverified" else [],
-            "seconds": secs, "messages": messages, "amounts": known}
+            "seconds": secs, "tokens": (tokens_in, tokens_out), "messages": messages, "amounts": known}

@@ -45,6 +45,8 @@ def chat(model: str, messages: list[dict], specs: list[dict], timeout: float) ->
         raise RuntimeError(f"Bedrock returned {r.status_code}: {r.text[:500]}")
     msg = r.json()["choices"][0]["message"]
     out = {"role": "assistant", "content": _THINK.sub("", msg.get("content") or "").strip()}
+    usage = r.json().get("usage") or {}
+    out["usage"] = (usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0)
     if msg.get("tool_calls"):
         # Arguments stay a JSON string; call_tool parses it and reports bad JSON back to the model.
         out["tool_calls"] = [{"id": c["id"], "function": {"name": c["function"]["name"],
