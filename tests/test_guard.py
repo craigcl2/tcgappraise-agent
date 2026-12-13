@@ -1,4 +1,5 @@
 """Guard and loop tests with a fake model and fake tools. All figures are made up."""
+import httpx
 import pytest
 
 from collection_agent import loop
@@ -121,9 +122,7 @@ def test_retry_without_lookup_uses_reasoning_if_the_model_has_it(monkeypatch, tm
     def post(url, json, timeout):
         asked.append(json["think"])
         if json["think"] and not model_can_think:
-            r = FakeResponse(None)
-            r.status_code = 400
-            return r
+            return httpx.Response(400, request=httpx.Request("POST", url))
         return FakeResponse(next(replies))
 
     monkeypatch.setattr(loop, "LOG_DIR", tmp_path)

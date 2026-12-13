@@ -16,7 +16,7 @@ import pytest
 
 from collection_agent.tools.catalog import Catalog
 from collection_agent.tools.context import ToolContext
-from collection_agent.tools.registry import NO_HISTORY, call_tool
+from collection_agent.tools.registry import NO_COLLECTION, NO_HISTORY, call_tool
 from collection_agent.tools.scope import Scope
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -87,8 +87,7 @@ def names(result):
 
 
 @pytest.mark.parametrize("user,value,cards", [(A, 50.0, ["Alphamon", "Betamon"]),
-                                              (B, 1030.0, ["Deltamon", "Gammamon"]),
-                                              (NOBODY, 0.0, [])])
+                                              (B, 1030.0, ["Deltamon", "Gammamon"])])
 def test_each_user_sees_only_their_own(open_ctx, user, value, cards):
     ctx = open_ctx(user)
     v = call_tool(ctx, "get_collection_value", {"breakdown": "set"})
@@ -97,6 +96,15 @@ def test_each_user_sees_only_their_own(open_ctx, user, value, cards):
     assert names(listed) == cards
     assert listed["listed_cards_total_value_usd"] == value          # the tool adds them up, not the model
     assert names(call_tool(ctx, "owned_cards", {"direction": "lowest", "sort_by": "total_value"})) == cards
+
+
+def test_without_a_collection(open_ctx):
+    """Their own cards: told to upload, not shown $0. Everything else works."""
+    ctx = open_ctx(NOBODY)
+    for name in ("get_collection_value", "owned_cards"):
+        assert call_tool(ctx, name, {}) == {"error": NO_COLLECTION}
+    assert names(call_tool(ctx, "rank_all_cards", {})) == ["Alphamon", "Betamon", "Deltamon", "Gammamon"]
+    assert call_tool(ctx, "missing_cards", {"set": "Test Set A"})["missing"] == 3
 
 
 def test_missing_cards_is_per_user(open_ctx):

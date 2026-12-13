@@ -146,3 +146,33 @@ def top_owned(conn, k, set_name=None):
 
 def set_size(conn, set_name):
     return one(conn, "select count(*) from tcgplayer.cards c join tcgplayer.sets s using (set_id) where s.name=%s", set_name)
+
+
+def all_top(conn, k, set_name=None, name=None):
+    """(name, price) of the k dearest cards in the whole catalog, one row per card, code cards left out."""
+    rows = conn.execute("""select c.name, max(p.market_price) from tcgplayer.cards c join tcgplayer.sets s using (set_id)
+        join tcgplayer.prices p using (product_id) where p.price_date=%s and p.market_price is not null
+        and coalesce(c.rarity, '') <> 'Code Card' and (%s::text is null or s.name=%s) and (%s::text is null or c.name ilike %s)
+        group by c.product_id, c.name order by 2 desc, c.product_id limit %s""",
+                        (latest(conn), set_name, set_name, name, f"%{name}%", k)).fetchall()
+    return [(n, float(v)) for n, v in rows]
+
+
+def all_count(conn, name=None):
+    return one(conn, "select count(*) from tcgplayer.cards where coalesce(rarity, '') <> 'Code Card' "
+                     "and (%s::text is null or name ilike %s)", name, f"%{name}%")
+
+
+def released_sets(conn, generation=None):
+    """Sets out by today. Dates shared by four or more sets are TCGplayer placeholders on old sets, so those count as out."""
+    rows = conn.execute("select release_date, generation from tcgplayer.sets").fetchall()
+    dates = [d for d, _ in rows]
+    today = dt.date.today()
+    return sum(1 for d, g in rows if generation in (None, g) and (d is None or d <= today or dates.count(d) > 3))
+
+
+def newest_set(conn):
+    rows = conn.execute("select name, release_date from tcgplayer.sets where release_date <= current_date").fetchall()
+    dates = [d for _, d in rows]
+    real = [(d, n) for n, d in rows if dates.count(d) <= 3]
+    return [n.split(": ")[-1] for d, n in real if d == max(real)[0]]

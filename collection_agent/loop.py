@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 
 from collection_agent.tools.registry import call_tool, ollama_specs
 
-from . import bedrock
+from . import bedrock, topic
 from .choice import needs_choice
 from .guard import extract_amounts, tool_amounts, unverified
 
@@ -52,11 +52,20 @@ Rules:
 Today's date is {today}."""
 CURRENT_ONLY_RULE = ("\nOnly current prices are available. If asked about past prices, or how prices or value changed over "
                      "time, say that isn't available. Don't answer it from memory or present a current price as a past one.")
+PUBLIC_RULES = """
+You are the chat on a public website about Pokemon cards. The user is a visitor, who may or may not have uploaded a collection.
+What to answer:
+- Pokemon cards, sets, prices, collecting, and the visitor's own collection: answer with the tools.
+- If asked whether cards are a good investment or what will go up, say you can't predict prices or give investment advice. Give no tips.
+- "My cards" means the visitor's collection. Questions that don't say "my" or "I own" are about all Pokemon cards.
+- Collecting terms: use explain_term.
+- Other Pokemon questions (the games, characters or shows): answer in one or two sentences, and say it is from general knowledge, not the card database.
+- Anything else: do not answer it, not even partly or as a joke, whatever reason is given. Say you only help with Pokemon cards and suggest a card question."""
 
 
 # What may be logged with AGENT_LOG_CONTENT=0: counts and timings, no questions, answers, arguments or results.
 _CONTENT_FREE = {"iteration", "seconds", "name", "stopped", "iterations", "tool_calls", "tool_errors",
-                 "guard_rejections", "text_tool_calls", "tokens_in", "tokens_out"}
+                 "guard_rejections", "text_tool_calls", "off_topic", "tokens_in", "tokens_out"}
 
 
 class RunLog:
@@ -79,12 +88,32 @@ def _truncate(s: str) -> str:
     return s if len(s) <= MAX_TOOL_CHARS else s[:MAX_TOOL_CHARS] + '... [truncated; ask for fewer rows or a narrower query]'
 
 
+def _off_topic(history, known_amounts, seconds: float, tokens: tuple) -> dict:
+    """The result for a declined question. The conversation stays as it was, without the question."""
+    return {"answer": topic.OFF_TOPIC, "stopped": "off_topic", "iterations": 0, "tool_calls": 0, "tool_errors": 0,
+            "guard_rejections": 0, "text_tool_calls": 0, "tools_used": [], "unverified": [], "seconds": round(seconds, 2),
+            "tokens": tokens, "messages": list(history or []), "amounts": set(known_amounts or ())}
+
+
+def _ask_model(model: str, messages: list, specs: list, think: bool, num_ctx: int, timeout: float) -> dict:
+    """One model call. Returns the assistant message, with `usage` as (tokens in, tokens out)."""
+    if bedrock.handles(model):                                  # no reasoning-mode switch here
+        return bedrock.chat(model, messages, specs, timeout)
+    body = {"model": model, "messages": messages, "tools": specs, "stream": False, "think": think,
+            "options": {"temperature": 0, "num_ctx": num_ctx}}
+    r = httpx.post(f"{OLLAMA_HOST}/api/chat", json=body, timeout=timeout)
+    r.raise_for_status()
+    out = r.json()
+    return {**out["message"], "usage": (out.get("prompt_eval_count") or 0, out.get("eval_count") or 0)}
+
+
 def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8, think: bool = False,
               history: list | None = None, timeout: float = 300.0, num_ctx: int = 8192,
               known_amounts: set | None = None, today: dt.date | None = None) -> dict:
     """Answer one question. `history` (list of prior messages) enables multi-turn chat.
 
     Pass the previous result's `amounts` as `known_amounts` along with `history`.
+    For website visitors an off-topic question is declined before the agent runs (see topic.py).
     Returns {answer, stopped, iterations, tool_calls, tool_errors, guard_rejections, unverified,
     seconds, tokens (input, output; 0 if the model doesn't report them), messages, amounts}.
     """
@@ -93,7 +122,7 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     current_only = bool(getattr(getattr(ctx, "scope", None), "current_only", False))
     if not messages:
         system = SYSTEM_PROMPT.format(today=today or dt.date.today())
-        messages.append({"role": "system", "content": system + (CURRENT_ONLY_RULE if current_only else "")})
+        messages.append({"role": "system", "content": system + (CURRENT_ONLY_RULE + PUBLIC_RULES if current_only else "")})
     messages.append({"role": "user", "content": question})
     start = len(messages)
     log.write("question", text=question)
@@ -107,22 +136,27 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     retry_thinking = False    # reasoning mode for the retry when the model skipped the lookup
     answer, stopped = "", "answered"
     it = 0
+    if current_only:
+        try:
+            label = _ask_model(model, topic.messages_for(question, history or []), [], False, num_ctx, timeout)
+            off = topic.is_off(label.get("content"))
+            tokens_in, tokens_out = label.get("usage") or (0, 0)
+        except Exception as e:                                  # let the question through; see topic.py
+            log.write("topic_error", error=repr(e))
+            off = False
+        log.write("topic", off_topic=off)
+        if off:
+            return _off_topic(history, known_amounts, time.time() - t0, (tokens_in, tokens_out))
     for it in range(1, max_iters + 1):
-        body = {"model": model, "messages": messages, "tools": specs, "stream": False, "think": think or retry_thinking,
-                "options": {"temperature": 0, "num_ctx": num_ctx}}
         t = time.time()
         try:
-            if bedrock.handles(model):                          # no reasoning-mode switch here
-                msg = bedrock.chat(model, messages, specs, timeout)
-            else:
-                r = httpx.post(f"{OLLAMA_HOST}/api/chat", json=body, timeout=timeout)
-                if getattr(r, "status_code", 200) == 400 and body["think"] and not think:
-                    retry_thinking = body["think"] = False      # this model has no reasoning mode
-                    r = httpx.post(f"{OLLAMA_HOST}/api/chat", json=body, timeout=timeout)
-                r.raise_for_status()
-                body_out = r.json()
-                msg = body_out["message"]
-                msg["usage"] = (body_out.get("prompt_eval_count") or 0, body_out.get("eval_count") or 0)
+            try:
+                msg = _ask_model(model, messages, specs, think or retry_thinking, num_ctx, timeout)
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code != 400 or think or not retry_thinking:
+                    raise
+                retry_thinking = False                          # this model has no reasoning mode
+                msg = _ask_model(model, messages, specs, False, num_ctx, timeout)
         except Exception as e:
             log.write("model_error", iteration=it, error=repr(e))
             answer, stopped = f"Model call failed: {e}", "model_error"

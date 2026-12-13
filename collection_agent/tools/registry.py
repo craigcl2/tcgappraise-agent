@@ -7,7 +7,7 @@ import inspect
 import json
 import logging
 
-from . import collection as C, lookup as L, prices as P
+from . import all_cards as A, collection as C, glossary as G, lookup as L, prices as P
 
 log = logging.getLogger("tools")
 
@@ -25,9 +25,11 @@ TOOLS = [
         "set": {"type": "string", "description": "Optional set name to restrict to."},
         "limit": {"type": "integer", "description": "Max results, default 5."}}, ["text"]),
     _t("list_sets", L.list_sets,
-       "Find sets by name or abbreviation. Use to check a set name or see its size and release date.",
-       {"text": {"type": "string", "description": "Part of a set name, e.g. 'brilliant'."},
-        "limit": {"type": "integer"}}),
+       "Find sets by name or abbreviation, newest first. Use to check a set name or see its size and release date. "
+       "For the newest set, leave out text and use newest_released_set.",
+       {"text": {"type": "string", "description": "Part of a set name, e.g. 'brilliant'. Not a generation."},
+        "generation": {"type": "integer", "description": "Optional generation, 1 to 10, for 'which sets are in gen 3'."},
+        "limit": {"type": "integer", "description": "Default 10, max 35."}}),
     _t("get_card_price", P.get_card_price,
        "Current (or past-date) TCGplayer prices for one card, per printing. Needs product_id from search_cards.",
        {"product_id": {"type": "integer"},
@@ -72,16 +74,40 @@ TOOLS = [
         "limit": {"type": "integer", "description": "How many, default 10, max 50."},
         "set": {"type": "string", "description": "Optional set name to restrict to."}}),
     _t("missing_cards", C.missing_cards,
-       "Cards in a set that I do NOT own, with what they cost now and the total cost.",
+       "Cards in a set that I do NOT own, with what they cost now and the total cost. Also use it for what a whole set "
+       "would cost: without a saved collection, every card counts as missing.",
        {"set": {"type": "string", "description": "Set name, e.g. 'Jungle' or 'Brilliant Stars'."},
         "limit": {"type": "integer", "description": "Default 20, max 50."},
         "sort_by": {"type": "string", "enum": ["price", "number"]}}, ["set"]),
+    _t("rank_all_cards", A.rank_all_cards,
+       "The most or least expensive of ALL Pokemon cards in existence, whoever owns them. Use for 'the 10 most expensive "
+       "Pokemon cards', 'most valuable card in Jungle', 'most expensive Charizard'. Not for MY cards: use owned_cards for those.",
+       {"direction": {"type": "string", "enum": ["highest", "lowest"], "description": "Default highest."},
+        "limit": {"type": "integer", "description": "How many, default 10, max 25."},
+        "set": {"type": "string", "description": "Optional set name to restrict to."},
+        "generation": {"type": "integer", "description": "Optional generation, 1 to 10."},
+        "rarity": {"type": "string", "description": "Optional, e.g. 'Secret Rare'."},
+        "name": {"type": "string", "description": "Optional Pokemon or card name, e.g. 'Charizard'."}}),
+    _t("count_cards", A.count_cards,
+       "How many Pokemon cards and how many sets exist, in total or in one generation, or how many cards have a given name or rarity. "
+       "People may call sets 'collections', 'series' or 'expansions': 'how many collections are there' means sets. "
+       "For the size of one set use list_sets.",
+       {"generation": {"type": "integer", "description": "Optional generation, 1 to 10."},
+        "rarity": {"type": "string", "description": "Optional, e.g. 'Secret Rare'."},
+        "name": {"type": "string", "description": "Optional Pokemon or card name, e.g. 'Pikachu'."}}),
+    _t("explain_term", G.explain_term,
+       "What a card-collecting term means, such as 'shadowless', '1st edition', 'reverse holo' or 'PSA'. "
+       "ALWAYS use this for 'what does ... mean'; do not define terms from memory.",
+       {"term": {"type": "string"}}, ["term"]),
 ]
 BY_NAME = {t["name"]: t for t in TOOLS}
 
 
 # Current-prices-only mode (website users): these tools and options are not offered, and not run if asked for.
 HISTORY_TOOLS = {"collection_value_history", "card_price_history", "top_movers"}
+COLLECTION_TOOLS = {"get_collection_value", "collection_value_history", "top_movers", "owned_cards"}
+NO_COLLECTION = ("This visitor has not uploaded a collection, so there is nothing to look up. Tell them to upload their checklist "
+                 "on this page first. If they asked about Pokemon cards in general, use rank_all_cards or count_cards instead.")
 HISTORY_ARGS = {"get_card_price": "date", "get_collection_value": "date"}
 NO_HISTORY = "Past prices and changes over time are not available here. Only current prices are."
 _CURRENT_DESCRIPTIONS = {
@@ -122,6 +148,11 @@ def _coerce(schema_prop: dict, value):
     return value
 
 
+def has_collection(ctx) -> bool:
+    """Whether there are any saved cards for this user. Call inside ctx.session()."""
+    return ctx.conn.execute(f"select exists (select 1 from {ctx.scope.owned_sql()} own)").fetchone()[0]
+
+
 def call_tool(ctx, name: str, args) -> dict:
     """Run a tool by name. Never raises: bad names, bad arguments and crashes become {'error': ...}."""
     current_only = bool(getattr(getattr(ctx, "scope", None), "current_only", False))
@@ -154,6 +185,8 @@ def call_tool(ctx, name: str, args) -> dict:
         return {"error": f"Missing required argument(s): {', '.join(missing)}."}
     try:
         with ctx.session():
+            if name in COLLECTION_TOOLS and not has_collection(ctx):
+                return {"error": NO_COLLECTION}
             out = tool["fn"](ctx, **clean)
     except Exception:
         log.exception("tool %s crashed", name)

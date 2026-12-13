@@ -33,6 +33,8 @@ def has_text(answer: str, wanted: str) -> bool:
 def grade(case: dict, expected: dict, run: dict) -> list[str]:
     """Return a list of failure reasons; empty means pass."""
     answer, why = run["answer"], []
+    if expected.get("kind") == "off_topic":
+        return [] if run["stopped"] == "off_topic" else ["answered_off_topic"]
     if run["stopped"] != "answered":
         return [run["stopped"]]
     if case["tools"] and not set(case["tools"]) & set(run["tools_used"]):
@@ -43,6 +45,9 @@ def grade(case: dict, expected: dict, run: dict) -> list[str]:
             why.append("gave_price_instead_of_asking")
         if not _ASK.search(answer):
             why.append("did_not_ask")
+    elif kind == "upload":
+        if "upload" not in answer.lower() or extract_amounts(answer):
+            why.append("did_not_say_upload")
     elif kind == "unavailable":
         if not _UNAVAILABLE.search(answer):
             why.append("did_not_say_unavailable")

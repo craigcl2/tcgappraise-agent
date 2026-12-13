@@ -15,12 +15,18 @@ import httpx
 from collection_agent import bedrock
 from collection_agent.loop import DEFAULT_MODEL, OLLAMA_HOST, run_agent
 from collection_agent.tools.context import ToolContext
+from collection_agent.tools.scope import Scope
 
 from .cases import CASES
 from .cases_more import MORE
 from .grade import grade
 
 OUT = Path("evals/results")
+
+
+class NoCollection(Scope):
+    def owned_sql(self) -> str:
+        return (f"(select * from {Scope.local().owned_sql()} everyone where false)")
 
 
 def short(model: str) -> str:
@@ -60,11 +66,13 @@ def main():
     ap.add_argument("--today", nargs="+", type=dt.date.fromisoformat, default=[dt.date.today()],
                     help="date(s) told to the model; several test date sensitivity")
     ap.add_argument("--only", nargs="+", help="case ids")
-    ap.add_argument("--full", action="store_true", help="103 questions: every wording of cases.py plus cases_more.py")
+    ap.add_argument("--full", action="store_true", help="130 questions: every wording of cases.py plus cases_more.py")
     a = ap.parse_args()
 
     ctx = ToolContext.open()
     website = dataclasses.replace(ctx, scope=dataclasses.replace(ctx.scope, current_only=True))
+    # A visitor who uploaded nothing. The local database has no per-user tables, so stand in empty ones.
+    visitor = dataclasses.replace(ctx, scope=NoCollection(current_only=True))
     a.all_wordings = a.all_wordings or a.full
     cases = [c for c in CASES + (MORE if a.full or a.only else []) if not a.only or c["id"] in a.only]
     expected = {c["id"]: c["expect"](ctx.conn) for c in cases}   # computed fresh, before any model runs
@@ -80,7 +88,7 @@ def main():
             for c in cases:
                 for q in c["questions"] if a.all_wordings else c["questions"][:1]:
                     for today in a.today:
-                        r = run_agent(website if c.get("current_only") else ctx, q, model=model, today=today)
+                        r = run_agent(visitor if c.get("no_collection") else website if c.get("current_only") else ctx, q, model=model, today=today)
                         row = {"model": model, "id": c["id"], "category": c["category"], "question": q,
                                "today": str(today), "failures": grade(c, expected[c["id"]], r),
                                **{k: r[k] for k in ("answer", "stopped", "tools_used", "tool_errors",

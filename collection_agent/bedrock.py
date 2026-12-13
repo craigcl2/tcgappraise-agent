@@ -40,7 +40,7 @@ def chat(model: str, messages: list[dict], specs: list[dict], timeout: float) ->
     r = httpx.post(f"https://bedrock-mantle.{region}.api.aws/v1/chat/completions",
                    headers={"Authorization": f"Bearer {key}"}, timeout=timeout,
                    json={"model": model.removeprefix(PREFIX), "messages": [_outgoing(m) for m in messages],
-                         "tools": specs, "temperature": 0, "max_tokens": 2048})
+                         **({"tools": specs} if specs else {}), "temperature": 0, "max_tokens": 2048})
     if r.status_code >= 400:
         raise RuntimeError(f"Bedrock returned {r.status_code}: {r.text[:500]}")
     msg = r.json()["choices"][0]["message"]

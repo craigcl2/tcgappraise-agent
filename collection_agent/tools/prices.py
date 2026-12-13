@@ -97,6 +97,8 @@ def card_price_history(ctx, product_id: int, printing: str | None = None, days: 
         return {"error": f"No card with product_id {product_id}. Use search_cards to find the id."}
     try:
         types = _types(price_types)
+        if "market" not in types:                   # models ask for "high" when the question says "highest"
+            types = ["market", *types]
         days = min(max(int(days), 1), 1100)
     except (ValueError, TypeError) as e:
         return {"error": str(e)}
@@ -136,6 +138,9 @@ def card_price_history(ctx, product_id: int, printing: str | None = None, days: 
            "other_printings": [a[1] for a in avail if a[0] != pick[0]], "period": f"{rows[0][0]} to {rows[-1][0]}",
            "summary": summary,
            "points": [{"date": str(r[0]), **{t: money(v) for t, v in zip(types, r[1:])}} for r in pts]}
+    if len(types) > 1:
+        out["price_types_note"] = ("market is what the card was worth: for the highest or lowest it was worth use market's high and "
+                                   "low. The other types are what sellers were asking.")
     if len(pts) < len(rows):
         out["note"] = f"{len(rows)} daily prices sampled down to {len(pts)} points."
     return out

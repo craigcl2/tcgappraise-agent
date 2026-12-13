@@ -37,5 +37,6 @@ def test_model_is_told(monkeypatch, tmp_path):
     monkeypatch.setattr(loop, "LOG_DIR", tmp_path)
     monkeypatch.setattr(loop.httpx, "post", post)
     loop.run_agent(Ctx(), "Last year's value?", model="fake")
-    assert loop.CURRENT_ONLY_RULE in sent[0]["messages"][0]["content"]
-    assert len(sent[0]["tools"]) == len(TOOLS) - len(HISTORY_TOOLS)
+    # sent[0] is the topic check
+    assert loop.CURRENT_ONLY_RULE in sent[1]["messages"][0]["content"]
+    assert len(sent[1]["tools"]) == len(TOOLS) - len(HISTORY_TOOLS)
