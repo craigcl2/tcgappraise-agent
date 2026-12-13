@@ -119,3 +119,4 @@ The per-user tables are in `collection_agent/sql/app_schema.sql`. Logs, which in
 | `evals/` | questions, ground-truth queries and grading |
 | `tests/` | unit and isolation tests |
 | `mcp_server.py` | the MCP server |
+| [`docs/design.md`](docs/design.md) | the design: tools, guardrails, test results and the website |
