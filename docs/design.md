@@ -275,6 +275,7 @@ Estimated cost at 10 visitors a day, 5 questions each: about $14 a month ($12 se
 
 ## Open items
 
-1. Check the wording of the 25 glossary definitions.
-2. Find out when the Bedrock keys on the laptop and the server expire, and replace them before then.
-3. Count companion subsets, such as Hidden Fates: Shiny Vault, with their main set.
+1. Glossary, "hyper rare": add that collectors also used the name for the older rainbow rares, and mention the "Mega Hyper Rare" rarity (from 2025).
+2. Glossary, "ex, EX, GX, V": add Mega ex cards (from 2025).
+3. Find out when the Bedrock keys on the laptop and the server expire, and replace them before then.
+4. Count companion subsets, such as Hidden Fates: Shiny Vault, with their main set.

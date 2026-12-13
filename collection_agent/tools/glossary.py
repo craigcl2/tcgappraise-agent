@@ -12,8 +12,8 @@ TERMS = [
      "It came after the 1st Edition run and before the common Unlimited printing, so it is scarcer and worth more than Unlimited. "
      "1st Edition Base Set cards have no shadow either. TCGplayer lists both under the set 'Base Set (Shadowless)'."),
     ("1st edition", ["first edition", "1st ed"],
-     "A card from a set's first print run, marked with an 'Edition 1' stamp near the picture. English sets had them from Base Set "
-     "(1999) to Neo Destiny (2002). They usually sell for more than the Unlimited version."),
+     "A card from a set's first print run, marked with an 'Edition 1' stamp near the picture. Most English sets from Base Set "
+     "(1999) to Neo Destiny (2002) had them, but Base Set 2 did not. They usually sell for more than the Unlimited version."),
     ("unlimited", ["unlimited edition"],
      "A card printed after the 1st Edition run, without the stamp. For Base Set it usually means the common version with the drop shadow."),
     ("holofoil", ["holo", "holographic", "foil"], "A card whose picture has a shiny foil finish."),
