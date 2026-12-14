@@ -212,6 +212,7 @@ The website lives in its own public repo, `tcgappraiser.com`, which installs the
 Decisions made along the way:
 
 - **Logs:** the website's agent logs hold counts and timings only.
+- **Saved chats:** questions and answers are kept for 30 days to find mistakes, under the visitor's random number so that they can delete them. No internet address is saved with them, answers are left out for visitors with a saved collection, and the website's own database accounts cannot read them back.
 - **Sign-in:** none for now. A browser cookie identifies each visitor. If abuse appears, add invite codes or a hosted sign-in service.
 - **Internet addresses:** the per-address count is saved under a scrambled stand-in, made with a key that is never stored. The address itself is not saved with it.
 - **Model credential:** a Bedrock key typed into the server's settings file, readable only by the site's account. A keyless AWS role was the first idea, but Lightsail servers cannot be given one.
@@ -257,7 +258,7 @@ TCGplayer lists Hidden Fates as two sets: Hidden Fates (78 cards) and Hidden Fat
 
 The site runs on one small AWS Lightsail server (2 GB, Ubuntu 24.04) that holds the website, its PostgreSQL database and Caddy. At tens of users, that is simpler and cheaper than Lambda and RDS.
 
-The database accepts connections only from the server itself. The server makes a daily copy of visitors' saved cards, and Lightsail snapshots are on. tcgappraise.com redirects to tcgappraiser.com.
+The database accepts connections only from the server itself. The server makes a daily copy of visitors' saved cards and chats, and Lightsail snapshots are on. tcgappraise.com redirects to tcgappraiser.com.
 
 Estimated cost at 10 visitors a day, 5 questions each: about $14 a month ($12 server, under $2 model). The model price comes from third-party listings and has not been checked against a real AWS bill.
 
