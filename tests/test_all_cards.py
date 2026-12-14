@@ -2,6 +2,8 @@
 import psycopg
 import pytest
 
+from collection_agent import loop
+from collection_agent.tools import glossary
 from collection_agent.tools.catalog import Catalog
 from collection_agent.tools.context import ToolContext
 from collection_agent.tools.registry import call_tool
@@ -71,3 +73,22 @@ def test_glossary(ctx, asked, term):
 
 def test_glossary_admits_what_it_lacks(ctx):
     assert "not in the glossary" in call_tool(ctx, "explain_term", {"term": "flux capacitor"})["error"]
+
+
+def test_every_picture_belongs_to_a_term():
+    terms = {t for t, _, _ in glossary.TERMS}
+    assert set(glossary.PICTURES) <= terms and glossary.pictures("grading") == []
+    for p in (p for t in terms for p in glossary.pictures(t)):
+        assert p["name"] and p["note"] and p["image"].startswith("https://tcgplayer-cdn.tcgplayer.com/product/")
+
+
+def test_terms_looked_up_are_reported(ctx, monkeypatch, tmp_path):
+    """For the page's pictures. The model itself is sent the meaning only."""
+    calls = [{"function": {"name": "explain_term", "arguments": {"term": t}}} for t in ("shadowles", "shadowless", "nonsense")]
+    replies = iter([{"content": "ON"}, {"role": "assistant", "content": "", "tool_calls": calls},   # the topic check is first
+                    {"role": "assistant", "content": "No shadow."}])
+    sent = []
+    monkeypatch.setattr(loop, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(loop, "_ask_model", lambda model, messages, *a: sent.append(str(messages)) or next(replies))
+    assert loop.run_agent(ctx, "What does shadowless mean?")["terms"] == ["shadowless"]
+    assert "No shadow beside" not in sent[-1] and "tcgplayer-cdn" not in sent[-1]

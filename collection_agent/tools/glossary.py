@@ -1,6 +1,7 @@
 """Card-collecting terms, written down so the model doesn't define them from memory.
 
 Each entry: the term, other ways people write it, and what it means.
+PICTURES names example cards for the terms that are easier to see than to describe.
 """
 from rapidfuzz import fuzz, process
 
@@ -54,7 +55,47 @@ TERMS = [
     ("booster pack", ["booster box", "sealed", "sealed product", "etb", "elite trainer box"],
      "A sealed pack of random cards from one set. Packs, boxes and other sealed products are not priced here, only single cards."),
 ]
+
+# Term -> [(TCGplayer product id, card, what to look for)]. Pages link to TCGplayer's picture; nothing is copied.
+# The model never sees these: the page adds them to the answer.
+PICTURES = {
+    "shadowless": [
+        (107055, "Shadowless Pikachu", "No shadow beside the picture. This one is also 1st Edition; the stamp isn't what makes it shadowless."),
+        (42402, "Unlimited Pikachu", "Shadow on the right and bottom edges.")],
+    "1st edition": [(106999, "1st Edition Charizard", "The stamp is just below the left corner of the picture.")],
+    "unlimited": [(42382, "Unlimited Charizard", "No stamp, and a shadow beside the picture.")],
+    "holofoil": [(45122, "Jungle Snorlax", "The foil is in the picture.")],
+    "reverse holofoil": [(677037, "Ascended Heroes Pikachu", "The foil pattern is around and below the picture.")],
+    "secret rare": [(246722, "Evolving Skies Umbreon VMAX", "Numbered 214/203.")],
+    "full art": [(246717, "Full art Umbreon V", "The artwork fills the card.")],
+    "alternate art": [
+        (246719, "Alternate art Umbreon V", "A different, scenic picture."),
+        (246716, "Regular Umbreon V", "The standard version from the same set.")],
+    "illustration rare": [
+        (502556, "Illustration rare Charmander", "The scene fills the card."),
+        (502555, "Common Charmander", "The ordinary version from the same set.")],
+    "special illustration rare": [(517045, "Charizard ex from Scarlet & Violet 151", "Numbered 199/165.")],
+    "hyper rare": [(517051, "Mew ex from Scarlet & Violet 151", "Gold all over, numbered 205/165.")],
+    "rainbow rare": [(138497, "Burning Shadows Charizard GX", "Rainbow colouring, numbered 150/147.")],
+    "gold star": [(84149, "Celebi Star", "The gold star is right after the name, and Celebi is pink instead of green.")],
+    "ex, EX, GX, V, VMAX and VSTAR": [
+        (84199, "ex", "Charizard ex"), (113669, "EX", "Charizard EX"), (148151, "GX", "Charizard GX"),
+        (246716, "V", "Umbreon V"), (246720, "VMAX", "Umbreon VMAX"), (263893, "VSTAR", "Charizard VSTAR")],
+    "promo": [(88066, "Movie promo Pikachu", "The black star mark is below the right corner of the picture.")],
+    "error card": [(657516, "Black dot Charizard", "A stray black dot covers part of \"Nintendo\" in the bottom line.")],
+    "rarity symbols": [
+        (84205, "Circle: common", "Bottom right corner of Charmander."),
+        (84223, "Diamond: uncommon", "Bottom right corner of Charmeleon."),
+        (84196, "Star: rare", "Bottom right corner of Charizard.")],
+    "WOTC": [(42382, "Base Set Charizard", "The bottom line says \"1999 Wizards\".")],
+}
 _INDEX = {compact(w): i for i, (term, also, _) in enumerate(TERMS) for w in (term, *also)}
+
+
+def pictures(term: str) -> list[dict]:
+    """Example cards for a term in TERMS: name, what to look for, TCGplayer's picture and its card page."""
+    return [{"name": name, "note": note, "image": f"https://tcgplayer-cdn.tcgplayer.com/product/{pid}_in_600x600.jpg",
+             "url": f"https://www.tcgplayer.com/product/{pid}"} for pid, name, note in PICTURES.get(term, [])]
 
 
 def explain_term(ctx, term: str) -> dict:

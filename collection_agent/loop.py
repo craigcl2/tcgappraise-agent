@@ -91,7 +91,7 @@ def _truncate(s: str) -> str:
 def _off_topic(history, known_amounts, seconds: float, tokens: tuple) -> dict:
     """The result for a declined question. The conversation stays as it was, without the question."""
     return {"answer": topic.OFF_TOPIC, "stopped": "off_topic", "iterations": 0, "tool_calls": 0, "tool_errors": 0,
-            "guard_rejections": 0, "text_tool_calls": 0, "tools_used": [], "unverified": [], "seconds": round(seconds, 2),
+            "guard_rejections": 0, "text_tool_calls": 0, "tools_used": [], "terms": [], "unverified": [], "seconds": round(seconds, 2),
             "tokens": tokens, "messages": list(history or []), "amounts": set(known_amounts or ())}
 
 
@@ -115,7 +115,8 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     Pass the previous result's `amounts` as `known_amounts` along with `history`.
     For website visitors an off-topic question is declined before the agent runs (see topic.py).
     Returns {answer, stopped, iterations, tool_calls, tool_errors, guard_rejections, unverified,
-    seconds, tokens (input, output; 0 if the model doesn't report them), messages, amounts}.
+    seconds, tokens (input, output; 0 if the model doesn't report them), messages, amounts,
+    terms (glossary terms looked up)}.
     """
     log = RunLog(model)
     messages = list(history or [])
@@ -130,6 +131,7 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     t0 = time.time()
     n_calls = n_errors = n_rejected = n_text_calls = 0
     tokens_in = tokens_out = 0
+    terms: list[str] = []     # glossary terms looked up, so a page can show their example cards
     known = set(known_amounts or ()) | {v for _, v, _ in extract_amounts(question)}
     scaffolding = []          # rejected drafts and corrections, removed from history afterwards
     bad: list[str] = []
@@ -207,6 +209,8 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
             n_calls += 1
             if isinstance(result, dict) and "error" in result:
                 n_errors += 1
+            elif name == "explain_term" and result.get("term") not in (None, *terms):
+                terms.append(result["term"])
             text = _truncate(json.dumps(result, default=str, ensure_ascii=False))
             log.write("tool", iteration=it, name=name, args=args, seconds=round(time.time() - t, 3),
                       error=result.get("error") if isinstance(result, dict) else None, result=text)
@@ -225,5 +229,6 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     return {"answer": answer, "stopped": stopped, "iterations": it, "tool_calls": n_calls,
             "tool_errors": n_errors, "guard_rejections": n_rejected, "text_tool_calls": n_text_calls,
             "tools_used": [c["function"]["name"] for m in messages[start:] for c in m.get("tool_calls") or []],
+            "terms": terms,
             "unverified": bad if stopped == "unverified" else [],
             "seconds": secs, "tokens": (tokens_in, tokens_out), "messages": messages, "amounts": known}

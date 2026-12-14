@@ -102,7 +102,7 @@ The topic check and the per-address limit went live on 2026-12-12.
 - **Tools do the maths:** totals, rankings, changes and counts come back already worked out.
 - **Which card (`choice.py`):** when two cards in a set share a name, the price tools refuse until the user says which. The check reads the user's own words, because a model can add a card number the user never gave.
 - **No stand-ins:** a website visitor who asks for a past price gets "not available", not today's price. With no collection uploaded, they are told to upload, not shown $0.
-- **Written glossary (`glossary.py`):** collecting terms come from a list. In testing, the model defined "shadowless" wrongly from memory.
+- **Written glossary (`glossary.py`):** collecting terms come from a list. In testing, the model defined "shadowless" wrongly from memory. Example card pictures come from the same list: the page adds them to the answer, not the model.
 - **Prompt rules only:** state the price date, mention cards that could not be valued, use the glossary, and say when an answer is general knowledge.
 
 ### Retries
@@ -193,7 +193,7 @@ The local model's weakest group is set sizes and release dates (1 of 5), because
 ### Terms and privacy
 
 - **TCGplayer terms:** reviewed by the owner on 2026-12-09. Keep the "not endorsed or certified by TCGplayer" notice and the links to product pages.
-- **Privacy:** collections are personal data. A button deletes them straight away, spreadsheet contents stay out of the logs, and a privacy page says what is kept.
+- **Privacy:** collections are personal data. A button deletes them straight away, spreadsheet contents stay out of the logs, and a privacy page says what is kept. Example card pictures load from TCGplayer, so it sees the visitor's internet address; the privacy page says so.
 
 ### Build order
 
@@ -277,5 +277,5 @@ Estimated cost at 10 visitors a day, 5 questions each: about $14 a month ($12 se
 
 1. Glossary, "hyper rare": add that collectors also used the name for the older rainbow rares, and mention the "Mega Hyper Rare" rarity (from 2025).
 2. Glossary, "ex, EX, GX, V": add Mega ex cards (from 2025).
-3. Find out when the Bedrock keys on the laptop and the server expire, and replace them before then.
+3. Replace the Bedrock key before it expires, around December 2027.
 4. Count companion subsets, such as Hidden Fates: Shiny Vault, with their main set.
