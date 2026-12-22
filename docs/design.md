@@ -312,3 +312,4 @@ Estimated cost at 10 visitors a day, 5 questions each: about $14 a month ($12 se
 2. Glossary, "ex, EX, GX, V": add Mega ex cards (from 2025).
 3. Replace the Bedrock key before it expires, around December 2027.
 4. Count companion subsets, such as Hidden Fates: Shiny Vault, with their main set.
+5. Whole-set cost: `missing_cards` returns two totals, one for the whole set and one for the cards listed (50 at most), and the model sometimes seems to give the second as the set's cost. In one check, 1 of 5 answers for Jungle said $1,141.65 instead of $1,147.89. When the user owns none of the set, return only the whole-set total; otherwise label the smaller one more clearly. Test by asking many times.
