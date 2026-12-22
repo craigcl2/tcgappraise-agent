@@ -1,7 +1,16 @@
-"""Hand-written agent loop for tool calling: local Ollama, or Amazon Bedrock (see bedrock.py). No framework.
+"""Hand-written agent loop for tool calling: local Ollama, or Amazon Bedrock (see bedrock.py). 
+hand-written -> No framework.
 
 chat -> if the model asks for tools, run them and feed results back -> repeat until it answers
 or the iteration cap is hit. Every model call and tool call is logged to logs/ as JSON lines.
+
+Example: "What's a Base Set Charizard worth?"
+->Question is added to the conversation
+->Quick model call checks that it's about Pokémon
+->Model asks for a tool: search_cards("charizard base set"). Code runs it, hands back result
+->Model asks for another, get_card_price, and the code runs that too
+->Model writes an answer. Code checks every dollar amount in it against what the tools returned
+->If the amounts match, visitor sees it. If not, the model gets one more try
 """
 import datetime as dt
 import json
@@ -114,22 +123,23 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
 
     Pass the previous result's `amounts` as `known_amounts` along with `history`.
     For website visitors an off-topic question is declined before the agent runs (see topic.py).
+
     Returns {answer, stopped, iterations, tool_calls, tool_errors, guard_rejections, unverified,
     seconds, tokens (input, output; 0 if the model doesn't report them), messages, amounts,
     terms (glossary terms looked up)}.
     """
     log = RunLog(model)
     messages = list(history or [])
-    current_only = bool(getattr(getattr(ctx, "scope", None), "current_only", False))
+    current_only = bool(getattr(getattr(ctx, "scope", None), "current_only", False)) # not allowing historical data unless run locally
     if not messages:
-        system = SYSTEM_PROMPT.format(today=today or dt.date.today())
+        system = SYSTEM_PROMPT.format(today=today or dt.date.today()) # if new, start with system prompt, else continue conversation with prior messages
         messages.append({"role": "system", "content": system + (CURRENT_ONLY_RULE + PUBLIC_RULES if current_only else "")})
     messages.append({"role": "user", "content": question})
     start = len(messages)
     log.write("question", text=question)
     specs = ollama_specs(current_only)
     t0 = time.time()
-    n_calls = n_errors = n_rejected = n_text_calls = 0
+    n_calls = n_errors = n_rejected = n_text_calls = 0 # used for logging
     tokens_in = tokens_out = 0
     terms: list[str] = []     # glossary terms looked up, so a page can show their example cards
     known = set(known_amounts or ()) | {v for _, v, _ in extract_amounts(question)}
@@ -138,17 +148,19 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     retry_thinking = False    # reasoning mode for the retry when the model skipped the lookup
     answer, stopped = "", "answered"
     it = 0
+
     if current_only:
         try:
             label = _ask_model(model, topic.messages_for(question, history or []), [], False, num_ctx, timeout)
             off = topic.is_off(label.get("content"))
             tokens_in, tokens_out = label.get("usage") or (0, 0)
-        except Exception as e:                                  # let the question through; see topic.py
+        except Exception as e:                                  # let the question through - see topic.py
             log.write("topic_error", error=repr(e))
             off = False
         log.write("topic", off_topic=off)
         if off:
             return _off_topic(history, known_amounts, time.time() - t0, (tokens_in, tokens_out))
+        
     for it in range(1, max_iters + 1):
         t = time.time()
         try:
