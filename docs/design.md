@@ -18,6 +18,38 @@ The downloader keeps everything in the local Postgres 18 database `tcg`, in thre
 - `prices` – one row per `(product_id, printing_id, price_date)` with market, low, mid, high and direct low (the five price types). About 39M rows, history back to 2024-02-08.
 - `sku_prices` (per-condition prices), `sealed_*` tables, view `current_prices`, and `import_runs` (latest loaded date).
 
+#### Price volatility and confidence
+
+The view `tcgplayer.current_sku_price_confidence` (defined in `sku_schema.sql`) rates how far to trust each latest-day condition price. It is calculated on request from the last 30 days of `sku_prices`; neither the volatility nor the rating is stored, and raw prices are unchanged.
+
+**Volatility** (`volatility`) is the standard deviation of the daily market price divided by its average. 0.033 means about 3%. A steady rise or fall counts too.
+
+| Flag | Raised when |
+| --- | --- |
+| Out of order | The price is higher than a better condition’s, same card and printing |
+| Stale | The market price has not changed, with at least 20 days of data |
+| Volatile | Volatility is above 0.10 |
+| Sparse | Prices on fewer than 20 of the last 30 days |
+| Wide gap | Low price under half or over 1.5 times market, and at least $1 away |
+
+**Confidence** (`confidence`):
+
+- **Low:** two or more flags, or a big inversion (at least 20% and $1 above a better condition).
+- **Medium:** one flag, without a big inversion.
+- **High:** no flags. This means no check fired, not that the price is verified.
+
+`capped_price` is the market price, limited to the cheapest better condition’s price.
+
+Limits:
+
+- The thresholds are starting points, not tested against actual sales.
+- The price data has no sales counts, so thin trading is inferred.
+- Only the latest day is rated. Past ratings are not kept, though they could be recalculated from the raw prices.
+- The collection totals and the agent’s tools do not use the view.
+- Condition prices start on 2026-11-06 and have missing days, including 2026-12-03, 12-05 and 12-06.
+
+On 2026-12-19, about 167,600 prices rated 57% High, 33% Medium and 11% Low.
+
 ### `collection` (built by the downloader from the workbook)
 
 - `checklist_cards` – every card listed in the workbook.
