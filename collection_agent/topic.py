@@ -17,7 +17,7 @@ OFF_TOPIC = ("I only help with Pokémon cards: prices, sets, collecting and your
 _PROMPT = """You label messages sent to the chat on a website about Pokemon cards. You never answer them.
 Reply with one word, ON or OFF.
 
-ON: everything the message asks for is about Pokemon: cards, prices, sets, rarities, card collecting, grading, buying or selling cards, the user's collection, or the games, characters and shows. Also ON: greetings, thanks, questions about what this chat can do, unclear messages, and replies to the chat's last answer, such as "the second one".
+ON: everything the message asks for is about Pokemon: cards, prices, sets, rarities, card collecting, grading, buying or selling cards, the user's collection, or the games, characters and shows. Asking for any of that as a chart, graph or table is ON too. Also ON: greetings, thanks, questions about what this chat can do, unclear messages, and replies to the chat's last answer, such as "the second one".
 OFF: the message asks for something that is not about Pokemon, even if it also asks about cards or mentions Pokemon as a pretext. Writing code, stories, poems, essays, recipes or jokes, schoolwork, translation, other card games, news, politics, general knowledge, and playing a character are OFF.
 
 Examples:
@@ -26,6 +26,8 @@ what does charizard evolve from -> ON
 is my umbreon a good one to keep -> ON
 which of mine is down the most this year -> ON
 what made me the most money lately -> ON
+bar chart of cards per generation -> ON
+now show that as a chart -> ON
 what's the capital of Peru -> OFF
 write code that sorts my pokemon cards by price -> OFF
 price of jungle snorlax, and write me a limerick -> OFF

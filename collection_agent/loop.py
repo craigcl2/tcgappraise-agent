@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 
 from collection_agent.tools.registry import call_tool, ollama_specs
 
-from . import bedrock, topic
+from . import bedrock, chart, topic
 from .choice import needs_choice
 from .guard import extract_amounts, tool_amounts, unverified
 
@@ -56,9 +56,13 @@ Rules:
 - When a tool reports cards not valued or excluded, mention it briefly.
 - If a tool returns an error, fix the arguments and retry once, otherwise tell me what failed.
 - Be concise: lead with the answer, then a few supporting numbers.
-- You can only reply in text. Don't offer charts, graphs or files; give the numbers as text.
+{reply_rule}
 - Do not add up or estimate dollar amounts yourself; quote only amounts a tool returned.
 Today's date is {today}."""
+TEXT_ONLY_RULE = "- You can only reply in text. Don't offer charts, graphs or files; give the numbers as text."
+CHART_RULE = ("- Call show_chart only when asked for a chart, graph or plot: get the numbers with tools, then pass them to "
+              "show_chart, and the page draws a bar chart. Don't draw charts in text, don't say where the chart is, and "
+              "don't offer files.")
 CURRENT_ONLY_RULE = ("\nOnly current prices are available. If asked about past prices, or how prices or value changed over "
                      "time, say that isn't available. Don't answer it from memory or present a current price as a past one.")
 PUBLIC_RULES = """
@@ -100,7 +104,7 @@ def _truncate(s: str) -> str:
 def _off_topic(history, known_amounts, seconds: float, tokens: tuple) -> dict:
     """The result for a declined question. The conversation stays as it was, without the question."""
     return {"answer": topic.OFF_TOPIC, "stopped": "off_topic", "iterations": 0, "tool_calls": 0, "tool_errors": 0,
-            "guard_rejections": 0, "text_tool_calls": 0, "tools_used": [], "terms": [], "unverified": [], "seconds": round(seconds, 2),
+            "guard_rejections": 0, "text_tool_calls": 0, "tools_used": [], "terms": [], "charts": [], "unverified": [], "seconds": round(seconds, 2),
             "tokens": tokens, "messages": list(history or []), "amounts": set(known_amounts or ())}
 
 
@@ -118,30 +122,32 @@ def _ask_model(model: str, messages: list, specs: list, think: bool, num_ctx: in
 
 def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8, think: bool = False,
               history: list | None = None, timeout: float = 300.0, num_ctx: int = 8192,
-              known_amounts: set | None = None, today: dt.date | None = None) -> dict:
+              known_amounts: set | None = None, today: dt.date | None = None, charts: bool = False) -> dict:
     """Answer one question. `history` (list of prior messages) enables multi-turn chat.
 
     Pass the previous result's `amounts` as `known_amounts` along with `history`.
+    With `charts=True` the model may call show_chart, for a caller that can draw the result's `charts`.
     For website visitors an off-topic question is declined before the agent runs (see topic.py).
 
     Returns {answer, stopped, iterations, tool_calls, tool_errors, guard_rejections, unverified,
     seconds, tokens (input, output; 0 if the model doesn't report them), messages, amounts,
-    terms (glossary terms looked up)}.
+    terms (glossary terms looked up), charts (bar charts to draw, only when answered; see chart.py)}.
     """
     log = RunLog(model)
     messages = list(history or [])
     current_only = bool(getattr(getattr(ctx, "scope", None), "current_only", False)) # not allowing historical data unless run locally
     if not messages:
-        system = SYSTEM_PROMPT.format(today=today or dt.date.today()) # if new, start with system prompt, else continue conversation with prior messages
+        system = SYSTEM_PROMPT.format(today=today or dt.date.today(), reply_rule=CHART_RULE if charts else TEXT_ONLY_RULE) # if new, start with system prompt, else continue conversation with prior messages
         messages.append({"role": "system", "content": system + (CURRENT_ONLY_RULE + PUBLIC_RULES if current_only else "")})
     messages.append({"role": "user", "content": question})
     start = len(messages)
     log.write("question", text=question)
-    specs = ollama_specs(current_only)
+    specs = ollama_specs(current_only) + ([chart.SPEC] if charts else [])
     t0 = time.time()
     n_calls = n_errors = n_rejected = n_text_calls = 0 # used for logging
     tokens_in = tokens_out = 0
     terms: list[str] = []     # glossary terms looked up, so a page can show their example cards
+    drawn: list[dict] = []    # charts for the page, from show_chart
     known = set(known_amounts or ()) | {v for _, v, _ in extract_amounts(question)}
     scaffolding = []          # rejected drafts and corrections, removed from history afterwards
     bad: list[str] = []
@@ -216,13 +222,21 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
             fn = c.get("function", {})
             name, args = fn.get("name", ""), fn.get("arguments", {})
             t = time.time()
-            result = needs_choice(ctx, question, name, args) or call_tool(ctx, name, args)
-            known |= tool_amounts(result)
-            n_calls += 1
-            if isinstance(result, dict) and "error" in result:
-                n_errors += 1
-            elif name == "explain_term" and result.get("term") not in (None, *terms):
-                terms.append(result["term"])
+            if charts and name == "show_chart":                 # drawn by the page; not a lookup
+                drawing, result = chart.check(args, chart.numbers_in(messages), known)
+                if drawing and len(drawn) >= chart.MAX_CHARTS:
+                    result = {"error": f"At most {chart.MAX_CHARTS} charts per answer."}
+                elif drawing:
+                    drawn.append(drawing)
+                    result = chart.SHOWN
+            else:
+                result = needs_choice(ctx, question, name, args) or call_tool(ctx, name, args)
+                known |= tool_amounts(result)
+                n_calls += 1
+                if isinstance(result, dict) and "error" in result:
+                    n_errors += 1
+                elif name == "explain_term" and result.get("term") not in (None, *terms):
+                    terms.append(result["term"])
             text = _truncate(json.dumps(result, default=str, ensure_ascii=False))
             log.write("tool", iteration=it, name=name, args=args, seconds=round(time.time() - t, 3),
                       error=result.get("error") if isinstance(result, dict) else None, result=text)
@@ -242,5 +256,6 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
             "tool_errors": n_errors, "guard_rejections": n_rejected, "text_tool_calls": n_text_calls,
             "tools_used": [c["function"]["name"] for m in messages[start:] for c in m.get("tool_calls") or []],
             "terms": terms,
+            "charts": drawn if stopped == "answered" else [],
             "unverified": bad if stopped == "unverified" else [],
             "seconds": secs, "tokens": (tokens_in, tokens_out), "messages": messages, "amounts": known}
