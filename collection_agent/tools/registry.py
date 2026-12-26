@@ -94,7 +94,9 @@ TOOLS = [
        "For the size of one set use list_sets.",
        {"generation": {"type": "integer", "description": "Optional generation, 1 to 10."},
         "rarity": {"type": "string", "description": "Optional, e.g. 'Secret Rare'."},
-        "name": {"type": "string", "description": "Optional Pokemon or card name, e.g. 'Pikachu'."}}),
+        "name": {"type": "string", "description": "Optional Pokemon or card name, e.g. 'Pikachu'."},
+        "by_generation": {"type": "boolean", "description": "true for the count in each generation, in one call: "
+                                                            "'how many cards per generation'."}}),
     _t("explain_term", G.explain_term,
        "What a card-collecting term means, such as 'shadowless', '1st edition', 'reverse holo' or 'PSA'. "
        "ALWAYS use this for 'what does ... mean'; do not define terms from memory.",
@@ -143,6 +145,8 @@ def _coerce(schema_prop: dict, value):
             return float(value)
         if typ == "string":
             return str(value)
+        if typ == "boolean" and not isinstance(value, bool):
+            return str(value).strip().lower() in ("true", "1", "yes")
     except (TypeError, ValueError):
         raise ValueError(f"expected {typ}, got {value!r}")
     return value

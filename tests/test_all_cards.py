@@ -53,6 +53,9 @@ def test_counts(ctx):
     assert (r["cards"], r["sets"], r["upcoming_sets_not_counted"]) == (6, 6, 1)
     assert call_tool(ctx, "count_cards", {"name": "alphamon"})["cards"] == 3
     assert call_tool(ctx, "count_cards", {"generation": 3})["sets"] == 4
+    per = call_tool(ctx, "count_cards", {"by_generation": True})["by_generation"]
+    assert per == [{"generation": g, "label": f"Generation {g}", "cards": call_tool(ctx, "count_cards", {"generation": g})["cards"]} for g in (1, 2)]
+    assert sum(p["cards"] for p in per) == 6
 
 
 def test_sets_by_date(ctx):

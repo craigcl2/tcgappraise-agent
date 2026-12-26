@@ -3,6 +3,7 @@
 Code cards (the slips for the online game) are in the catalog but nobody means them by "Pokemon cards",
 so both tools leave them out.
 """
+from .collection import generation_label
 from .db import money, resolve_date
 from .lookup import RELEASED, resolve_set
 from .normalize import compact
@@ -83,8 +84,9 @@ def rank_all_cards(ctx, direction: str = "highest", limit: int = 10, set: str | 
     return out
 
 
-def count_cards(ctx, generation: int | None = None, rarity: str | None = None, name: str | None = None) -> dict:
-    """How many cards, and in how many sets."""
+def count_cards(ctx, generation: int | None = None, rarity: str | None = None, name: str | None = None,
+                by_generation: bool = False) -> dict:
+    """How many cards, and in how many sets; with by_generation, also the cards in each generation."""
     where, args, about, err = _filters(ctx, None, generation, rarity, name)
     if err:
         return err
@@ -92,6 +94,10 @@ def count_cards(ctx, generation: int | None = None, rarity: str | None = None, n
         "select count(*), count(distinct c.set_id) from tcgplayer.cards c join tcgplayer.sets s using (set_id) "
         f"where {where}", args).fetchone()
     out = {"filters": about or "all cards", "cards": cards}
+    if by_generation and generation is None:
+        rows = ctx.conn.execute("select s.generation, count(*) from tcgplayer.cards c join tcgplayer.sets s using (set_id) "
+                                f"where {where} and s.generation is not null group by 1 order by 1", args).fetchall()
+        out["by_generation"] = [{"generation": g, "label": generation_label(g), "cards": n} for g, n in rows]
     if name or rarity:
         out["found_in_sets"] = in_sets
     else:
