@@ -93,3 +93,23 @@ def test_chart_from_an_earlier_turn(run):
     first, _ = run([COUNT, say("Gen 1 1200, Gen 2 1500.")], charts=True)
     r, _ = run([show([1200, 1500]), say("Charted.")], history=first["messages"], charts=True)
     assert len(r["charts"]) == 1
+
+
+@pytest.mark.parametrize("answer, tidied", [
+    ("Gen 9 has the most.\n\nThe chart is displayed above.", "Gen 9 has the most."),
+    ("The bar chart below shows cards per generation. Gen 9 has 1500.", "The bar chart shows cards per generation. Gen 9 has 1500."),
+    ("- Gen 1: 1200\n- Gen 2: 1500\n\nThe bar chart above visually represents these counts.",
+     "- Gen 1: 1200\n- Gen 2: 1500\n\nThe bar chart visually represents these counts."),
+    ("Gen 2 has the most (see the chart above, 1500 cards).", "Gen 2 has the most (see the chart, 1500 cards)."),
+    ("A bar chart showing these values is displayed below.", "Here is the chart."),
+    ("Prices are listed below. The chart covers 2 sets.", "Prices are listed below. The chart covers 2 sets."),
+])
+def test_tidy(answer, tidied):
+    assert chart.tidy(answer) == tidied
+
+
+def test_where_the_chart_is_comes_out_of_the_answer(run):
+    r, _ = run([COUNT, show([1200, 1500]), say("Gen 2 has the most. The chart is displayed above.")], charts=True)
+    assert r["answer"] == "Gen 2 has the most." and r["messages"][-1]["content"] == "Gen 2 has the most."
+    r, _ = run([COUNT, say("Gen 2 has the most. The chart is displayed above.")], charts=True)
+    assert r["answer"].endswith("above.")                         # left alone when there's no chart
