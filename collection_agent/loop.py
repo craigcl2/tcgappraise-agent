@@ -205,6 +205,9 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
             # Deleting the rejected amounts doesn't make an answer true if nothing was ever looked up.
             ungrounded = n_rejected > 0 and not looked_up
             if not bad and not ungrounded:
+                if drawn:                                       # the page places the chart, not the model
+                    answer = chart.tidy(answer)
+                    messages[-1] = {**messages[-1], "content": answer}
                 break
             n_rejected += 1
             log.write("guard_rejected", iteration=it, unverified=bad, draft=answer)
