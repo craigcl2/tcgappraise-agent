@@ -22,6 +22,7 @@ def generation_label(n) -> str:
     return f"Generation {n}" + (f" ({GENERATION_NOTES[n]})" if n in GENERATION_NOTES else "")
 
 
+MAX_SETS = 15                        # per list in a breakdown by set
 _UNNEST = "unnest(%s::bigint[], %s::smallint[], %s::int[]) h(product_id, printing_id, q)"
 
 
@@ -61,12 +62,18 @@ def get_collection_value(ctx, date: str | None = None, breakdown: str | None = N
             f"select {key}, sum(p.market_price*h.q), sum(h.q) from {_UNNEST} "
             "join tcgplayer.prices p on p.product_id=h.product_id and p.printing_id=h.printing_id and p.price_date=%s "
             "join tcgplayer.cards c on c.product_id=h.product_id join tcgplayer.sets s on s.set_id=c.set_id "
-            f"where p.market_price is not null group by 1 order by 2 desc limit 15", (*args, d)).fetchall()
+            f"where p.market_price is not null group by 1 order by 2 desc", (*args, d)).fetchall()
         out["breakdown_by"] = breakdown
-        out["breakdown"] = [{breakdown: r[0], "value_usd": money(r[1]), "cards": int(r[2]),
-                             **({"label": generation_label(r[0])} if breakdown == "generation" else {})} for r in rows]
-        if len(rows) == 15:
-            out["breakdown_note"] = "Top 15 only."
+        if breakdown == "generation":
+            out["breakdown"] = [{breakdown: r[0], "value_usd": money(r[1]), "cards": int(r[2]),
+                                 "label": generation_label(r[0])} for r in rows]
+        else:       # the sets worth the most are rarely the ones with the most cards, so each list has only its own figure
+            most = sorted(rows, key=lambda r: (-r[2], r[0]))
+            out["sets_worth_most"] = [{"set": r[0], "value_usd": money(r[1])} for r in rows[:MAX_SETS]]
+            out["sets_with_most_cards"] = [{"set": r[0], "cards": int(r[2])} for r in most[:MAX_SETS]]
+            if len(rows) > MAX_SETS:
+                out["breakdown_note"] = (f"I own cards from {len(rows)} sets. sets_worth_most lists the {MAX_SETS} worth the most, "
+                                         f"sets_with_most_cards the {MAX_SETS} with the most cards. Say so.")
     return out
 
 

@@ -20,8 +20,14 @@ def test_numbers_in_tool_results_only():
 def test_good_chart():
     drawing, err = chart.check({"title": "Cards per generation", "labels": ["Gen 1", "Gen 2"], "values": [1200, "1,500"]},
                                {1200, 1500}, set())
-    assert err is None and drawing == {"title": "Cards per generation", "unit": "count",
+    assert err is None and drawing == {"kind": "bar", "title": "Cards per generation", "unit": "count",
                                        "labels": ["Gen 1", "Gen 2"], "values": [1200, 1500]}
+
+
+@pytest.mark.parametrize("kind", chart.KINDS)
+def test_each_kind_charts_the_same_numbers(kind):
+    drawing, err = chart.check({"kind": kind, "title": "x", "labels": ["a", "b"], "values": [1200, 1500]}, {1200, 1500}, set())
+    assert err is None and drawing["kind"] == kind and drawing["values"] == [1200, 1500]
 
 
 def test_json_string_arguments_and_rounded_dollars():
@@ -38,6 +44,12 @@ def test_json_string_arguments_and_rounded_dollars():
     ({"title": "x", "labels": ["a"], "values": [True]}, "number"),
     ({"title": "x", "labels": ["a"] * 26, "values": [5] * 26}, "At most"),
     ({"title": "x", "labels": ["a"], "values": [5], "unit": "pie"}, "unit"),
+    ({"title": "Cards owned", "labels": ["a"], "values": [3.25]}, "whole numbers"),          # dollars charted as a count
+    ({"title": "Number of cards per set", "labels": ["a"], "values": [3.25], "unit": "usd"}, "how many"),
+    ({"title": "x", "labels": ["a"], "values": [5], "kind": "radar"}, "kind"),
+    ({"title": "x", "labels": ["a", "b"], "values": [1200, 9999], "kind": "pie"}, "for: b"),  # same check for every kind
+    ({"title": "x", "labels": ["a"] * 13, "values": [5] * 13, "kind": "pie"}, "slices"),
+    ({"title": "x", "labels": ["a", "b"], "values": [5, -5], "kind": "pie"}, "negative"),
 ])
 def test_bad_chart(args, says):
     drawing, err = chart.check(args, {1200, 1500, 5}, {3.25})
@@ -65,7 +77,7 @@ def run(monkeypatch, tmp_path):
 
 def test_chart_is_drawn(run):
     r, sent = run([COUNT, show([1200, 1500]), say("Gen 2 has the most.")], charts=True)
-    assert r["charts"] == [{"title": "Cards per generation", "unit": "count", "labels": ["Gen 1", "Gen 2"],
+    assert r["charts"] == [{"kind": "bar", "title": "Cards per generation", "unit": "count", "labels": ["Gen 1", "Gen 2"],
                             "values": [1200, 1500]}]
     assert r["tool_calls"] == 1 and r["answer"] == "Gen 2 has the most."
     assert "show_chart" in sent[0]["messages"][0]["content"] and "can only reply in text" not in sent[0]["messages"][0]["content"]
@@ -76,6 +88,14 @@ def test_invented_values_are_sent_back(run):
     r, sent = run([show([1200, 1600]), COUNT, show([1200, 1500]), say("Here it is.")], charts=True)
     replies = [json.loads(m["content"]) for m in r["messages"] if m["role"] == "tool" and m["tool_name"] == "show_chart"]
     assert "Gen 2" in replies[0]["error"] and replies[1] == chart.SHOWN and len(r["charts"]) == 1
+
+
+def test_same_numbers_again_as_another_kind(run):
+    first, _ = run([COUNT, show([1200, 1500]), say("Gen 2 has the most.")], charts=True)
+    pie = show([1200, 1500])
+    pie["tool_calls"][0]["function"]["arguments"]["kind"] = "pie"
+    r, _ = run([pie, say("Here it is as a pie.")], history=first["messages"], charts=True)      # no new lookup
+    assert r["tool_calls"] == 0 and r["charts"][0]["kind"] == "pie" and r["charts"][0]["values"] == [1200, 1500]
 
 
 def test_no_chart_unless_the_caller_draws_them(run):
@@ -97,6 +117,7 @@ def test_chart_from_an_earlier_turn(run):
 
 @pytest.mark.parametrize("answer, tidied", [
     ("Gen 9 has the most.\n\nThe chart is displayed above.", "Gen 9 has the most."),
+    ("Here it is:\n\n![Cards](https://example.com/chart.png)\n\nGen 9 has the most.", "Here it is:\n\nGen 9 has the most."),
     ("The bar chart below shows cards per generation. Gen 9 has 1500.", "The bar chart shows cards per generation. Gen 9 has 1500."),
     ("- Gen 1: 1200\n- Gen 2: 1500\n\nThe bar chart above visually represents these counts.",
      "- Gen 1: 1200\n- Gen 2: 1500\n\nThe bar chart visually represents these counts."),
