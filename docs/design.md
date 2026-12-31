@@ -85,7 +85,7 @@ A card is a `(product_id, printing_id)` pair. The `product_id` is the card withi
 | `list_sets(text?, generation?, limit?)` | Find sets, their size and release date, and the newest one | Yes |
 | `get_card_price(product_id, printing?, price_type?, date?)` | One card's prices per printing, latest by default | Current prices only |
 | `card_price_history(product_id, printing?, days?, price_types?)` | Price over time with first, last, low, high and change | No |
-| `get_collection_value(date?, breakdown?)` | Total value, by generation or set if asked, plus how many cards could not be valued | Current value only |
+| `get_collection_value(date?, breakdown?)` | Total value, by generation or set if asked, with how many cards I own in each, plus how many cards could not be valued. By set it returns two lists: the 15 worth the most and the 15 with the most cards | Current value only |
 | `collection_value_history(days?, points?)` | Value of today's holdings at past dates, back to 2024-02-08 | No |
 | `top_movers(period?, n?, direction?, rank_by?)` | Owned cards that gained or lost the most | No |
 | `owned_cards(sort_by?, direction?, limit?, set?)` | My cards ranked by price or total value | Yes |
@@ -95,6 +95,42 @@ A card is a `(product_id, printing_id)` pair. The `product_id` is the card withi
 | `explain_term(term)` | What a collecting term means, from a written glossary | Yes |
 
 No general `run_sql` tool. The model only picks a tool and fills in parameters.
+
+### Charts (`show_chart`)
+
+`show_chart(title, labels, values, kind?, unit?)` is a display tool, not a data tool: it looks nothing up. It is offered only when the caller can draw (`run_agent(charts=True)`, which the website uses), so Claude Desktop does not get it. `kind` is `bar` (the default), `line` or `pie`; the numbers and the path are the same for all three. The path for "pie chart of cards per generation" on the website:
+
+```mermaid
+sequenceDiagram
+    participant B as Browser<br/>index.html
+    participant S as Site server<br/>ask()
+    participant A as Agent<br/>run_agent()
+    participant M as Bedrock<br/>Qwen3 32B
+    participant D as PostgreSQL<br/>card data
+
+    B->>S: POST /api/chat
+    S->>A: question, charts=True
+    A->>M: topic check
+    M-->>A: ON
+    A->>M: round 1: question + tools
+    M-->>A: call count_cards
+    A->>D: SQL query
+    D-->>A: rows
+    A->>M: round 2: + tool result
+    M-->>A: call show_chart(kind, title, labels, values)
+    Note over A: chart.check: every value must<br/>be one a tool returned
+    A->>M: round 3: + "shown"
+    M-->>A: text answer
+    Note over A: dollar check
+    A-->>S: answer + charts
+    S-->>B: JSON {answer, charts, ...}
+    Note over B: Chart.js draws the pie
+```
+
+- The model sends only data, and the page decides how the chart looks. The model never sees the drawn chart.
+- `chart.check` also refuses a pie of more than 12 slices, card counts that aren't whole numbers, and a dollar chart titled as a count.
+- If `chart.check` rejects a chart, the model gets an error it can act on and may try again, which adds a round.
+- The site server and the agent are one process, so that hop is a function call. The browser and Bedrock hops are HTTPS.
 
 ## Rules the tools must follow
 

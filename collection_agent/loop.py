@@ -61,7 +61,7 @@ Rules:
 Today's date is {today}."""
 TEXT_ONLY_RULE = "- You can only reply in text. Don't offer charts, graphs or files; give the numbers as text."
 CHART_RULE = ("- Call show_chart only when asked for a chart, graph or plot: get the numbers with tools, then pass them to "
-              "show_chart, and the page draws a bar chart. Don't draw charts in text, don't say where the chart is, and "
+              "show_chart with the kind they asked for (bar, line or pie), and the page draws it. Don't draw charts in text, don't say where the chart is, and "
               "don't offer files.")
 CURRENT_ONLY_RULE = ("\nOnly current prices are available. If asked about past prices, or how prices or value changed over "
                      "time, say that isn't available. Don't answer it from memory or present a current price as a past one.")
@@ -131,7 +131,7 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
 
     Returns {answer, stopped, iterations, tool_calls, tool_errors, guard_rejections, unverified,
     seconds, tokens (input, output; 0 if the model doesn't report them), messages, amounts,
-    terms (glossary terms looked up), charts (bar charts to draw, only when answered; see chart.py)}.
+    terms (glossary terms looked up), charts (bar, line or pie charts to draw, only when answered; see chart.py)}.
     """
     log = RunLog(model)
     messages = list(history or [])

@@ -56,6 +56,13 @@ def test_value_accounts_for_every_card(ctx):
     assert r["cards_valued"] + sum(r["not_valued_reasons"].values()) == total
 
 
+def test_sets_with_the_most_cards_are_their_own_list(ctx):
+    r = C.get_collection_value(ctx, breakdown="set")
+    counts = [b["cards"] for b in r["sets_with_most_cards"]]
+    assert counts == sorted(counts, reverse=True) and len(counts) == C.MAX_SETS
+    assert not any("cards" in b for b in r["sets_worth_most"])    # so a value list can't be charted as card counts
+
+
 def test_value_breakdown_sums_to_total(ctx):
     r = C.get_collection_value(ctx, breakdown="generation")
     assert sum(b["value_usd"] for b in r["breakdown"]) == pytest.approx(r["market_value_usd"], abs=0.05)

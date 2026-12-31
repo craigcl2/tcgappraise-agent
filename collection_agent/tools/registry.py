@@ -50,7 +50,7 @@ TOOLS = [
        "Total value of MY collection on a date (default latest), plus how many cards could not be valued. "
        "Use for 'what is my collection worth'.",
        {"date": {"type": "string", "description": "YYYY-MM-DD. Default latest."},
-        "breakdown": {"type": "string", "enum": ["generation", "set", "none"], "description": "Optional split of the value."}}),
+        "breakdown": {"type": "string", "enum": ["generation", "set", "none"], "description": "Optional split of the value, and of how many cards I own."}}),
     _t("collection_value_history", C.collection_value_history,
        "How MY collection's value changed over the last N days (start, end, change, low, high, sampled points). "
        "Use for how much my whole collection gained or lost over any period. For a year, use days=365.",
@@ -59,7 +59,8 @@ TOOLS = [
     _t("top_movers", C.top_movers,
        "Which cards in MY collection gained or lost the most over a period. Individual cards only; "
        "for the whole collection's gain or loss use collection_value_history.",
-       {"period": {"type": "string", "enum": list(C.PERIODS), "description": "Default month."},
+       {"period": {"type": "string", "enum": list(C.PERIODS), "description":
+                    "Default month. In days: " + ", ".join(f"{p} {d}" for p, d in C.PERIODS.items()) + "."},
         "n": {"type": "integer", "description": "How many, default 10, max 25."},
         "direction": {"type": "string", "enum": ["gain", "loss"]},
         "rank_by": {"type": "string", "enum": ["dollars", "percent"], "description": "Default dollars."}}),
@@ -91,7 +92,7 @@ TOOLS = [
     _t("count_cards", A.count_cards,
        "How many Pokemon cards and how many sets exist, in total or in one generation, or how many cards have a given name or rarity. "
        "People may call sets 'collections', 'series' or 'expansions': 'how many collections are there' means sets. "
-       "For the size of one set use list_sets.",
+       "For the size of one set use list_sets. Not for MY cards: use get_collection_value for those.",
        {"generation": {"type": "integer", "description": "Optional generation, 1 to 10."},
         "rarity": {"type": "string", "description": "Optional, e.g. 'Secret Rare'."},
         "name": {"type": "string", "description": "Optional Pokemon or card name, e.g. 'Pikachu'."},
@@ -115,6 +116,7 @@ NO_HISTORY = "Past prices and changes over time are not available here. Only cur
 _CURRENT_DESCRIPTIONS = {
     "get_card_price": "Current TCGplayer prices for one card, per printing. Needs product_id from search_cards.",
     "get_collection_value": "Current total value of MY collection, plus how many cards could not be valued. "
+                            "With breakdown, also how many cards I own per generation or set. "
                             "Use for 'what is my collection worth'.",
 }
 
