@@ -39,3 +39,6 @@ evals/expected/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Notes for Claude, kept local
+CLAUDE.md
