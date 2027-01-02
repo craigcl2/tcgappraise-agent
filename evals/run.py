@@ -66,13 +66,14 @@ def main():
     ap.add_argument("--today", nargs="+", type=dt.date.fromisoformat, default=[dt.date.today()],
                     help="date(s) told to the model; several test date sensitivity")
     ap.add_argument("--only", nargs="+", help="case ids")
-    ap.add_argument("--full", action="store_true", help="130 questions: every wording of cases.py plus cases_more.py")
+    ap.add_argument("--full", action="store_true", help="137 questions: every wording of cases.py plus cases_more.py")
     a = ap.parse_args()
 
     ctx = ToolContext.open()
     website = dataclasses.replace(ctx, scope=dataclasses.replace(ctx.scope, current_only=True))
+    public = dataclasses.replace(ctx, scope=dataclasses.replace(ctx.scope, public=True))      # a website with price history
     # A visitor who uploaded nothing. The local database has no per-user tables, so stand in empty ones.
-    visitor = dataclasses.replace(ctx, scope=NoCollection(current_only=True))
+    visitor = dataclasses.replace(ctx, scope=NoCollection(public=True))
     a.all_wordings = a.all_wordings or a.full
     cases = [c for c in CASES + (MORE if a.full or a.only else []) if not a.only or c["id"] in a.only]
     expected = {c["id"]: c["expect"](ctx.conn) for c in cases}   # computed fresh, before any model runs
@@ -88,7 +89,8 @@ def main():
             for c in cases:
                 for q in c["questions"] if a.all_wordings else c["questions"][:1]:
                     for today in a.today:
-                        r = run_agent(visitor if c.get("no_collection") else website if c.get("current_only") else ctx, q, model=model, today=today)
+                        who = visitor if c.get("no_collection") else website if c.get("current_only") else public if c.get("public") else ctx
+                        r = run_agent(who, q, model=model, today=today, charts=who in (visitor, public))
                         row = {"model": model, "id": c["id"], "category": c["category"], "question": q,
                                "today": str(today), "failures": grade(c, expected[c["id"]], r),
                                **{k: r[k] for k in ("answer", "stopped", "tools_used", "tool_errors",

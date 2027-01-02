@@ -13,8 +13,12 @@ def test_tool_list():
     assert ollama_specs() == full                                   # building one list doesn't change the other
 
 
-def test_website_users_are_current_only():
-    assert Scope.for_user("00000000-0000-0000-0000-00000000000a").current_only
+def test_website_users_are_current_only_unless_the_site_has_history():
+    user = "00000000-0000-0000-0000-00000000000a"
+    plain, history = Scope.for_user(user), Scope.for_user(user, history=True)
+    assert plain.current_only and plain.public
+    assert not history.current_only and history.public            # still a visitor: topic check and public rules
+    assert not Scope.local().public
 
 
 def test_model_is_told(monkeypatch, tmp_path):
@@ -40,3 +44,26 @@ def test_model_is_told(monkeypatch, tmp_path):
     # sent[0] is the topic check
     assert loop.CURRENT_ONLY_RULE in sent[1]["messages"][0]["content"]
     assert len(sent[1]["tools"]) == len(TOOLS) - len(HISTORY_TOOLS)
+
+
+def test_a_visitor_with_history_keeps_the_public_rules_and_topic_check(monkeypatch, tmp_path):
+    sent = []
+
+    class Reply:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"role": "assistant", "content": "ON" if len(sent) == 1 else "Hello."}}
+
+    class Ctx:
+        scope = Scope(public=True)
+
+    monkeypatch.setattr(loop, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(loop.httpx, "post", lambda url, json=None, **kw: sent.append(json) or Reply())
+    loop.run_agent(Ctx(), "hi", model="fake", charts=True)
+    assert len(sent) == 2 and not sent[0]["tools"]                 # the topic check came first
+    system = sent[1]["messages"][0]["content"]
+    assert loop.PUBLIC_RULES in system and loop.CURRENT_ONLY_RULE not in system
+    tools = {t["function"]["name"]: t["function"]["parameters"] for t in sent[1]["tools"]}
+    assert HISTORY_TOOLS <= set(tools) and "history" in tools["show_chart"]["properties"]

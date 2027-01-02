@@ -5,7 +5,7 @@ Expectation keys:
   text:   list of groups; the answer must contain at least one string/number from every group
   kind:   'answer' (default), 'ask' (must ask which card, no prices), 'notfound' or 'unavailable'
 
-Cases marked current_only run as a website user would, with no price history.
+Cases marked current_only run as a website user would, with no price history. Cases marked public run as a visitor to a website that has it.
 """
 from collection_agent.tools.normalize import base_name
 

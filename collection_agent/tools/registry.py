@@ -106,7 +106,7 @@ TOOLS = [
 BY_NAME = {t["name"]: t for t in TOOLS}
 
 
-# Current-prices-only mode (website users): these tools and options are not offered, and not run if asked for.
+# Current-prices-only mode (a website without past prices): these tools and options are not offered, and not run if asked for.
 HISTORY_TOOLS = {"collection_value_history", "card_price_history", "top_movers"}
 COLLECTION_TOOLS = {"get_collection_value", "collection_value_history", "top_movers", "owned_cards"}
 NO_COLLECTION = ("This visitor has not uploaded a collection, so there is nothing to look up. Tell them to upload their checklist "

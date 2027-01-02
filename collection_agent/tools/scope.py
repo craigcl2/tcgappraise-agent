@@ -4,7 +4,9 @@ Local mode reads the original single-user tables written by the downloader. Site
 `app` tables for exactly one user. The user id is validated as a UUID and comes from the login session,
 never from the model or from tool arguments.
 
-`current_only` withholds price history. It is on for every website user and off for the local collection.
+`public` marks a website visitor: they get the topic check and the public chat's rules (see loop.py).
+`current_only` withholds price history. It is on for website visitors unless the website asks for history, which
+needs the past prices in its database, and off for the local collection.
 """
 import uuid
 from dataclasses import dataclass
@@ -16,15 +18,16 @@ class Scope:
     matches: str = "collection.card_matches"
     user_id: str | None = None
     current_only: bool = False
+    public: bool = False
 
     @classmethod
     def local(cls) -> "Scope":
         return cls()
 
     @classmethod
-    def for_user(cls, user_id) -> "Scope":
+    def for_user(cls, user_id, history: bool = False) -> "Scope":
         uid = str(uuid.UUID(str(user_id)))                      # ValueError if not a UUID
-        return cls("app.holdings", "app.card_matches", uid, current_only=True)
+        return cls("app.holdings", "app.card_matches", uid, current_only=not history, public=True)
 
     def owned_sql(self) -> str:
         """Subquery with one row per holdings row: card_key, variant, quantity, product_id, printing_id, confidence."""

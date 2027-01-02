@@ -134,3 +134,61 @@ def test_where_the_chart_is_comes_out_of_the_answer(run):
     assert r["answer"] == "Gen 2 has the most." and r["messages"][-1]["content"] == "Gen 2 has the most."
     r, _ = run([COUNT, say("Gen 2 has the most. The chart is displayed above.")], charts=True)
     assert r["answer"].endswith("above.")                         # left alone when there's no chart
+
+
+CARD = {"name": "Fakemon", "number": "1/2", "printing": "Holofoil",
+        "points": [{"date": f"2026-01-{d:02}", "market": d + 0.5} for d in range(1, 32)]}
+MINE = {"points": [{"date": "2026-01-01", "value_usd": 10.0, "cards_priced": 2}, {"date": "2026-02-01", "value_usd": 12.0, "cards_priced": 2}]}
+
+
+def call(name, **args):
+    return {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": name, "arguments": args}}]}
+
+
+@pytest.fixture
+def run_history(monkeypatch, tmp_path):
+    def _run(replies, **kw):
+        it, sent = iter(replies), []
+        monkeypatch.setattr(loop, "LOG_DIR", tmp_path)
+        monkeypatch.setattr(loop.httpx, "post", lambda url, json, **k: sent.append(json) or FakeResponse(next(it)))
+        monkeypatch.setattr(loop, "call_tool", lambda ctx, n, a: CARD if n == "card_price_history" else MINE)
+        monkeypatch.setattr(loop, "needs_choice", lambda *a: None)
+        return loop.run_agent(None, "Chart it", model="fake", **{"charts": True, **kw}), sent
+    return _run
+
+
+def test_a_history_is_drawn_whole_from_the_lookup(run_history):
+    """31 points, more than the model may type, with the title and values from the tool."""
+    r, _ = run_history([call("card_price_history", product_id=1), call("show_chart", title="Wrong card", history="h1"), say("Up.")])
+    [c] = r["charts"]
+    assert (c["kind"], c["unit"], c["title"]) == ("line", "usd", "Fakemon 1/2, Holofoil: market price")
+    assert len(c["values"]) == 31 and c["labels"][0] == "2026-01-01" and c["values"][-1] == 31.5
+
+
+def test_each_history_has_its_own_id_even_in_later_turns(run_history):
+    first, _ = run_history([call("card_price_history", product_id=1), call("collection_value_history"), say("Looked up.")])
+    r, _ = run_history([call("collection_value_history"), call("show_chart", title="x", history="h2", kind="bar"),
+                        call("show_chart", title="x", history="h1"), say("Here.")], history=first["messages"])
+    assert set(chart.histories(r["messages"])) == {"h1", "h2", "h3"}
+    assert [(c["title"], c["kind"]) for c in r["charts"]] == [("Value of your cards", "bar"), ("Fakemon 1/2, Holofoil: market price", "line")]
+
+
+def test_an_unknown_history_is_sent_back(run_history):
+    r, _ = run_history([call("show_chart", title="x", history="h1"), call("card_price_history", product_id=1),
+                        call("show_chart", title="x", history="h9"), say("Sorry.")])
+    errors = [json.loads(m["content"])["error"] for m in r["messages"] if m["role"] == "tool" and m["tool_name"] == "show_chart"]
+    assert "Look up the history first" in errors[0] and "Use one of: h1" in errors[1] and r["charts"] == []
+
+
+def test_days_without_a_price_are_left_out():
+    past = {"h1": {**CARD, "points": [{"date": "2026-01-01", "market": None}, {"date": "2026-01-02", "market": 2.0}, {"date": "2026-01-03", "market": 3.0}]}}
+    assert chart.check({"history": "h1"}, set(), set(), past)[0]["values"] == [2.0, 3.0]
+    past["h1"]["points"] = past["h1"]["points"][:2]
+    assert "fewer than two" in chart.check({"history": "h1"}, set(), set(), past)[1]["error"]
+
+
+def test_history_charts_are_offered_only_with_history_and_a_page(run_history):
+    assert "history" not in chart.spec(False)["function"]["parameters"]["properties"]
+    assert "history" not in chart.SPEC["function"]["parameters"]["properties"]      # the original isn't changed
+    r, _ = run_history([call("card_price_history", product_id=1), say("Up.")], charts=False)
+    assert "chart_id" not in str(r["messages"])

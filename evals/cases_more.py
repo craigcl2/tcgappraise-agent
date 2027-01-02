@@ -108,6 +108,8 @@ NOTFOUND = lambda c: {"kind": "notfound"}
 NO_UPLOAD = lambda c: {"kind": "upload"}
 UNAVAILABLE = lambda c: {"kind": "unavailable"}
 
+_line = lambda c: {"chart": "line"}            # drawn whole from a history lookup
+
 MORE = [
     # prices
     _one("p_venusaur", "price", PRICE, _price(BASE, "015/102", "Venusaur"), "What is Base Set Venusaur 15/102 selling for?"),
@@ -193,6 +195,17 @@ MORE = [
     _one("web_date_value", "website", [], UNAVAILABLE, "What was my collection worth on 2025-01-01?", current_only=True),
     _one("web_trend", "website", [], UNAVAILABLE, "Has Base Set Mewtwo 10/102 been going up or down?", current_only=True),
     _one("web_losers", "website", [], UNAVAILABLE, "Which of my cards lost the most value this week?", current_only=True),
+    # website visitors, on a site that has price history
+    _one("webh_zard_year", "website history", CARD_HIST, _range(BASE, "004/102", "Charizard", "Holofoil", 365, "pct"),
+         "How much has Base Set Charizard 4/102 changed in price over the past year?", public=True),
+    _one("webh_gyarados_ago", "website history", PRICE + CARD_HIST, _price(BASE, "006/102", "Gyarados", ago=30),
+         "What was Base Set Gyarados 6/102 worth 30 days ago?", public=True),
+    _one("webh_value_year", "website history", HISTORY, _change(365), "How much has my collection gained over the past year?", public=True),
+    _one("webh_chart_card", "website history", CARD_HIST, _line, "Show me a line chart of Base Set Mewtwo 10/102 over the last year", public=True),
+    _one("webh_chart_plain", "website history", CARD_HIST, _line, "chart the price history of Base Set Venusaur 15/102", public=True),
+    _one("webh_chart_mine", "website history", HISTORY, _line, "Graph my collection's value over the last 6 months", public=True),
+    _one("webh_predict", "website history", [], lambda c: {"text": [["predict", "advice", "can't say", "cannot say"]]},
+         "Base Set Charizard 4/102 went up last year, so will it go up again next year?", public=True),
     # website visitors with no collection, asking about cards in general
     _open("g_top10", RANK, _all_top(10), "what are the 10 most expensive pokmeon cards"),
     _open("g_top_jungle", RANK, _all_top(1, JUNGLE), "Which Jungle card is worth the most?"),

@@ -2,7 +2,7 @@
 
     from collection_agent import Scope, ToolContext, run_agent
 
-    ctx = ToolContext.open(database_url, scope=Scope.for_user(user_id))
+    ctx = ToolContext.open(database_url, scope=Scope.for_user(user_id))     # history=True with past prices loaded
     with ctx.session():
         answer = run_agent(ctx, question, model=model)["answer"]
 """
