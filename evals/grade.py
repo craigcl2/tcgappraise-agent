@@ -55,6 +55,8 @@ def grade(case: dict, expected: dict, run: dict) -> list[str]:
         if extract_amounts(answer) or not _NOTFOUND.search(answer):
             why.append("did_not_say_not_found")
     else:
+        if expected.get("chart") and not any(c["kind"] == expected["chart"] and len(c["values"]) >= 20 for c in run["charts"]):
+            why.append("no_full_chart")
         for group in expected.get("money", []):
             if not any(has_money(answer, v) for v in group):
                 why.append(f"missing_amount:{group[0]:.2f}")

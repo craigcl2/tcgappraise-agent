@@ -74,7 +74,7 @@ A card is a `(product_id, printing_id)` pair. The `product_id` is the card withi
 - `collection_agent/tools/` – the only code that knows the schema. Plain Python functions, read-only. When the later ETL changes the schema, only this layer changes.
 - `collection_agent/` – hand-written loop: call the model with the tool definitions, run the tool it asks for, return the result, repeat until it answers. It caps the rounds and logs every call. The model is configurable: Ollama on this machine or Bedrock. The website installs this folder as a package.
 - `mcp_server.py` – exposes the same tools to Claude Desktop.
-- `evals/` – 130 questions with expected answers computed straight from the database; a script reports accuracy, tool-call errors and speed per model.
+- `evals/` – 137 questions with expected answers computed straight from the database; a script reports accuracy, tool-call errors and speed per model.
 - Database access through a read-only Postgres role (`tcg_agent`, `SELECT` on `tcgplayer` and `collection` only), so read-only is enforced by the database, not by code.
 
 ## Tools
@@ -83,11 +83,11 @@ A card is a `(product_id, printing_id)` pair. The `product_id` is the card withi
 | --- | --- | --- |
 | `search_cards(text, set?, limit?)` | Messy input (name, set, number, typos) to ranked candidate cards with `product_id` | Yes |
 | `list_sets(text?, generation?, limit?)` | Find sets, their size and release date, and the newest one | Yes |
-| `get_card_price(product_id, printing?, price_type?, date?)` | One card's prices per printing, latest by default | Current prices only |
-| `card_price_history(product_id, printing?, days?, price_types?)` | Price over time with first, last, low, high and change | No |
-| `get_collection_value(date?, breakdown?)` | Total value, by generation or set if asked, with how many cards I own in each, plus how many cards could not be valued. By set it returns two lists: the 15 worth the most and the 15 with the most cards | Current value only |
-| `collection_value_history(days?, points?)` | Value of today's holdings at past dates, back to 2024-02-08 | No |
-| `top_movers(period?, n?, direction?, rank_by?)` | Owned cards that gained or lost the most | No |
+| `get_card_price(product_id, printing?, price_type?, date?)` | One card's prices per printing, latest by default | Yes, past dates if the site has past prices |
+| `card_price_history(product_id, printing?, days?, price_types?)` | Price over time with first, last, low, high and change | If the site has past prices |
+| `get_collection_value(date?, breakdown?)` | Total value, by generation or set if asked, with how many cards I own in each, plus how many cards could not be valued. By set it returns two lists: the 15 worth the most and the 15 with the most cards | Yes, past dates if the site has past prices |
+| `collection_value_history(days?, points?)` | Value of today's holdings at past dates, back to 2024-02-08 | If the site has past prices |
+| `top_movers(period?, n?, direction?, rank_by?)` | Owned cards that gained or lost the most | If the site has past prices |
 | `owned_cards(sort_by?, direction?, limit?, set?)` | My cards ranked by price or total value | Yes |
 | `missing_cards(set, limit?, sort_by?)` | Cards in a set not owned, with current price and total cost | Yes |
 | `rank_all_cards(direction?, limit?, set?, generation?, rarity?, name?)` | The most or least expensive of all cards, whoever owns them | Yes |
@@ -215,7 +215,7 @@ The one miss asked about a Yu-Gi-Oh card, and the agent replied that it is not a
 
 ## Evaluation
 
-130 questions are scored against answers computed with separate SQL, never through the tools being tested. They cover prices, history, collection value, movers, owned and missing cards, and sets. Others check that the agent asks which card, says "not found", or declines. Each run reports accuracy by group, tool-call errors, dollar-check rejections and speed.
+137 questions (130 until January 2027) are scored against answers computed with separate SQL, never through the tools being tested. They cover prices, history, collection value, movers, owned and missing cards, and sets. Others check that the agent asks which card, says "not found", or declines. Each run reports accuracy by group, tool-call errors, dollar-check rejections and speed.
 
 Results on 2026-12-12. Scores move by a few questions between runs.
 
@@ -290,11 +290,11 @@ Decisions made along the way:
 - **Audience:** free to users, expected to be tens of people.
 - **Consequence:** users pay nothing, so the owner pays for hosting and model usage. Caps are not optional.
 
-* **Version 1 scope:** current prices only, no price history.
+* **Version 1 scope:** current prices only, no price history. History was added in January 2027, see below.
 
 #### Scope of version 1
 
-The site uses the most recent import's prices. That is about 43,600 price rows for roughly 30,000 cards, a few tens of MB, so it fits easily on a small server. The 5 GB history stays on the laptop.
+The site uses the most recent import's prices. That is about 43,600 price rows for roughly 30,000 cards, a few tens of MB, so it fits easily on a small server.
 
 | Tool | Example question |
 | --- | --- |
@@ -306,17 +306,23 @@ The site uses the most recent import's prices. That is about 43,600 price rows f
 
 Open chat adds three more: `rank_all_cards` (What are the 10 most expensive Pokémon cards?), `count_cards` (How many Pokémon cards are there?) and `explain_term` (What does shadowless mean?).
 
-Left out on the website: `card_price_history`, `collection_value_history` and `top_movers`, which need history.
+#### Past prices on the website
 
-**Current prices only is enforced in the agent, not the website** (built 2026-12-10). It is on automatically for every website user and off for my own collection. With it on, the three history tools are not offered and are refused if asked for, the past-date option on `get_card_price` and `get_collection_value` is removed and refused, and the model is told that past prices are not available.
+The website decides, when it makes a visitor's scope: `Scope.for_user(user_id, history=True)` once past prices are in its database. The visitor then also gets `card_price_history`, `collection_value_history` and `top_movers`, and past dates in `get_card_price` and `get_collection_value`. The topic check and the public rules apply either way.
 
-**Remaining risk:** the model could still present today's price as a past one, or describe a trend from memory without a dollar figure. The dollar check would catch neither, so the page shows the price date itself.
+**Charting a history:** when the page can draw charts, each history lookup comes back with a `chart_id`. The model passes that to `show_chart` as `history`, and the code draws every point with a title made from the lookup. It works for lookups from earlier in the chat too. If the question asks for bars the code draws bars, because the model tends to pass `line` anyway.
+
+**Market prices only:** `card_price_history` can also return listing prices, and the model used to report the highest one as the card's highest price. The code now leaves them out unless the question mentions listings, sellers or asking prices.
+
+**Without `history=True`, current prices only is enforced in the agent, not the website** (built 2026-12-10). It is off for my own collection. With it on, the three history tools are not offered and are refused if asked for, the past-date option on `get_card_price` and `get_collection_value` is removed and refused, and the model is told that past prices are not available.
+
+**Remaining risk with current prices only:** the model could still present today's price as a past one, or describe a trend from memory without a dollar figure. The dollar check would catch neither, so the page shows the price date itself.
 
 `owned_cards(sort_by, direction, limit, set?)` was the one tool added for version 1. It reads a user's holdings with current prices and sorts them by price or total value (price × quantity), highest or lowest first, optionally within one set. One parameterized tool covers top 10, top 5, bottom 10 and the cheapest card in a set, so no tool is needed per question. `get_card_price` and `missing_cards` cannot do this: the first prices one card at a time, and the second lists cards the user does not own.
 
 #### Daily data feed
 
-The downloader runs on the laptop at 5:00 AM. At 6:00 AM a Windows scheduled task copies the card catalog and the newest day's prices to the server through an encrypted SSH tunnel, replacing the day before. It can wake the laptop and does not need anyone signed in. The copy is one-way, and the site never connects to the local database.
+The downloader runs on the laptop at 5:00 AM. At 6:00 AM a Windows scheduled task copies the card catalog and the newest day's prices to the server through an encrypted SSH tunnel, adding to the days already there. It can wake the laptop and does not need anyone signed in. The copy is one-way, and the site never connects to the local database.
 
 #### Sets with a companion subset
 

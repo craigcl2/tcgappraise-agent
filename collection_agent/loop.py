@@ -25,7 +25,7 @@ from dotenv import load_dotenv
 from collection_agent.tools.registry import call_tool, ollama_specs
 
 from . import bedrock, chart, topic
-from .choice import needs_choice
+from .choice import market_only, needs_choice
 from .guard import extract_amounts, tool_amounts, unverified
 
 load_dotenv(".env")
@@ -127,6 +127,7 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
 
     Pass the previous result's `amounts` as `known_amounts` along with `history`.
     With `charts=True` the model may call show_chart, for a caller that can draw the result's `charts`.
+    Price history is offered unless the scope is `current_only`.
     For website visitors an off-topic question is declined before the agent runs (see topic.py).
 
     Returns {answer, stopped, iterations, tool_calls, tool_errors, guard_rejections, unverified,
@@ -135,14 +136,16 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     """
     log = RunLog(model)
     messages = list(history or [])
-    current_only = bool(getattr(getattr(ctx, "scope", None), "current_only", False)) # not allowing historical data unless run locally
+    scope = getattr(ctx, "scope", None)
+    current_only = bool(getattr(scope, "current_only", False))  # no past prices
+    public = current_only or bool(getattr(scope, "public", False))   # a website visitor, with or without past prices
     if not messages:
         system = SYSTEM_PROMPT.format(today=today or dt.date.today(), reply_rule=CHART_RULE if charts else TEXT_ONLY_RULE) # if new, start with system prompt, else continue conversation with prior messages
-        messages.append({"role": "system", "content": system + (CURRENT_ONLY_RULE + PUBLIC_RULES if current_only else "")})
+        messages.append({"role": "system", "content": system + (CURRENT_ONLY_RULE if current_only else "") + (PUBLIC_RULES if public else "")})
     messages.append({"role": "user", "content": question})
     start = len(messages)
     log.write("question", text=question)
-    specs = ollama_specs(current_only) + ([chart.SPEC] if charts else [])
+    specs = ollama_specs(current_only) + ([chart.spec(history=not current_only)] if charts else [])
     t0 = time.time()
     n_calls = n_errors = n_rejected = n_text_calls = 0 # used for logging
     tokens_in = tokens_out = 0
@@ -155,7 +158,7 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
     answer, stopped = "", "answered"
     it = 0
 
-    if current_only:
+    if public:
         try:
             label = _ask_model(model, topic.messages_for(question, history or []), [], False, num_ctx, timeout)
             off = topic.is_off(label.get("content"))
@@ -226,13 +229,14 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
             name, args = fn.get("name", ""), fn.get("arguments", {})
             t = time.time()
             if charts and name == "show_chart":                 # drawn by the page; not a lookup
-                drawing, result = chart.check(args, chart.numbers_in(messages), known)
+                drawing, result = chart.check(args, chart.numbers_in(messages), known, chart.histories(messages), question)
                 if drawing and len(drawn) >= chart.MAX_CHARTS:
                     result = {"error": f"At most {chart.MAX_CHARTS} charts per answer."}
                 elif drawing:
                     drawn.append(drawing)
-                    result = chart.SHOWN
+                    result = {"kind": drawing["kind"], **chart.SHOWN}     # may not be the kind it passed
             else:
+                args = market_only(question, name, args)
                 result = needs_choice(ctx, question, name, args) or call_tool(ctx, name, args)
                 known |= tool_amounts(result)
                 n_calls += 1
@@ -240,6 +244,8 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
                     n_errors += 1
                 elif name == "explain_term" and result.get("term") not in (None, *terms):
                     terms.append(result["term"])
+                if charts:
+                    result = chart.offer(name, result, messages)
             text = _truncate(json.dumps(result, default=str, ensure_ascii=False))
             log.write("tool", iteration=it, name=name, args=args, seconds=round(time.time() - t, 3),
                       error=result.get("error") if isinstance(result, dict) else None, result=text)

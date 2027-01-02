@@ -30,7 +30,7 @@ question -> model -> asks for a tool -> agent runs it against Postgres -> result
 - **Written-down glossary:** collecting terms come from a list, not the model's memory.
 - **Two ways to run a model:** locally with Ollama, or hosted on Amazon Bedrock.
 - **MCP server:** the same tools work in Claude Desktop.
-- **Per-user isolation**, ready for a website: each user sees only their own cards, enforced in code and by Postgres row-level security. Website users also get current prices only.
+- **Per-user isolation**, ready for a website: each user sees only their own cards, enforced in code and by Postgres row-level security. Website users get past prices only if the website has them.
 
 ## Evaluation
 
@@ -102,7 +102,7 @@ pip install git+https://github.com/craigcl2/tcgappraise-agent.git
 ```python
 from collection_agent import Scope, ToolContext, run_agent
 
-ctx = ToolContext.open(database_url, scope=Scope.for_user(user_id))
+ctx = ToolContext.open(database_url, scope=Scope.for_user(user_id))     # add history=True if past prices are loaded
 with ctx.session():
     answer = run_agent(ctx, question, model="bedrock:qwen.qwen3-32b")["answer"]
 ```

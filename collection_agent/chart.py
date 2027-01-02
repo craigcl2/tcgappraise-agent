@@ -3,8 +3,11 @@
 The model passes the kind, a title, labels and values; nothing is drawn here. Every value must be a number a
 tool returned in this conversation, so the model can't chart figures it made up or added up itself.
 Dollar charts are held to the money fields, as the amount check does for dollar amounts in answers.
+A price or value over time has too many points to retype, so each history lookup gets a chart_id. The model
+passes that instead, and the points and the title come from the lookup.
 Only offered when the caller can draw charts (run_agent's `charts=True`).
 """
+import copy
 import json
 import re
 
@@ -20,6 +23,7 @@ _CHART_WORD = re.compile(r"\b(?:chart|graph)s?\b", re.I)
 _WHERE = re.compile(r"\b(?:above|below)\b", re.I)
 _BESIDE = re.compile(r"\b((?:chart|graph)s?)[ \t]+(?:above|below)\b", re.I)    # "the chart below shows"
 _HOW_MANY = re.compile(r"\b(?:number of|how many|count)\b", re.I)
+_BARS = re.compile(r"\bbar[ -]?(?:chart|graph|plot)s?\b|\bbars\b", re.I)            # models draw a history as a line anyway
 _IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)")
 _SENTENCES = re.compile(r"(?<=[.!?])[ \t]+")
 
@@ -36,6 +40,23 @@ SPEC = {"type": "function", "function": {
         "values": {"type": "array", "items": {"type": "number"}, "description": "One per label, from tool results."},
         "unit": {"type": "string", "enum": list(UNITS), "description": "count (default) or usd for dollar amounts."}},
         "required": ["title", "labels", "values"]}}}
+
+# History lookups that can be drawn whole: the field each point's value is in.
+HISTORIES = {"card_price_history": "market", "collection_value_history": "value_usd"}
+
+
+def spec(history: bool) -> dict:
+    """The tool as offered to the model. With price history available, a history can be charted by its chart_id."""
+    if not history:
+        return SPEC
+    s = copy.deepcopy(SPEC)
+    params = s["function"]["parameters"]
+    params["properties"] = {"history": {"type": "string", "description":
+                                        "For a price or value over time: the chart_id of a history lookup, e.g. 'h1'. Draws all its points, "
+                                        "as a line unless kind is bar. Leave out labels and values."}, **params["properties"]}
+    params["required"] = ["title"]
+    return s
+
 
 SHOWN = {"shown": True, "note": "The page shows this chart with your answer. Answer briefly in text too. Don't say "
                                 "where the chart is, and don't write it as text, an image or a link."}
@@ -54,6 +75,42 @@ def numbers_in(messages: list) -> set[float]:
     return out
 
 
+def histories(messages: list) -> dict[str, dict]:
+    """The history lookups the model has seen, by chart_id."""
+    out = {}
+    for m in messages:
+        if m.get("role") == "tool" and '"chart_id"' in (m.get("content") or ""):
+            try:
+                result = json.loads(m["content"])
+                out[result["chart_id"]] = result
+            except (ValueError, KeyError, TypeError):            # cut short, so its points aren't all there
+                continue
+    return out
+
+
+def offer(name: str, result, messages: list):
+    """Give a history lookup a chart_id. Any other result comes back unchanged."""
+    if name not in HISTORIES or not isinstance(result, dict) or not result.get("points"):
+        return result
+    used = [int(i[1:]) for i in histories(messages)]
+    cid = f"h{max(used, default=0) + 1}"
+    return {"chart_id": cid, "chart_note": f"If asked for a chart of this, call show_chart with history '{cid}'.", **result}
+
+
+def _from_history(result: dict, kind: str | None) -> tuple[dict | None, dict | None]:
+    card = "value_usd" not in result["points"][0]
+    field = HISTORIES["card_price_history" if card else "collection_value_history"]
+    points = [(p["date"], p[field]) for p in result["points"] if p.get(field) is not None]
+    if len(points) < 2:
+        return None, {"error": "That history has fewer than two prices, so there is nothing to chart. Say so."}
+    title = "Value of your cards"
+    if card:
+        name = " ".join(x for x in (result.get("name"), result.get("number")) if x)
+        title = f"{name}, {result['printing']}: market price"
+    return {"kind": "bar" if kind == "bar" else "line", "title": title[:MAX_TITLE], "unit": "usd",
+            "labels": [d for d, _ in points], "values": [v for _, v in points]}, None
+
+
 def _number(v):
     if isinstance(v, bool):
         raise ValueError
@@ -67,7 +124,8 @@ def _matches(value: float, known: set[float]) -> bool:
     return any(abs(abs(value) - k) <= tol for k in known)
 
 
-def check(args, numbers: set[float], money: set[float]) -> tuple[dict | None, dict | None]:
+def check(args, numbers: set[float], money: set[float], past: dict | None = None,
+          question: str = "") -> tuple[dict | None, dict | None]:
     """(chart, None) if the arguments are good, else (None, an error for the model)."""
     if isinstance(args, str):
         try:
@@ -77,6 +135,13 @@ def check(args, numbers: set[float], money: set[float]) -> tuple[dict | None, di
     args = dict(args or {})
     title, labels, values = str(args.get("title") or "").strip(), args.get("labels"), args.get("values")
     unit, kind = args.get("unit") or "count", args.get("kind") or "bar"
+    past = past or {}
+    if args.get("history") not in (None, ""):
+        wanted = str(args["history"]).strip()
+        if wanted not in past:
+            return None, {"error": f"No history lookup has the chart_id '{wanted}'. "
+                                   + (f"Use one of: {', '.join(past)}." if past else "Look up the history first, then use its chart_id.")}
+        return _from_history(past[wanted], "bar" if _BARS.search(question) else args.get("kind"))
     if not title:
         return None, {"error": "Give the chart a title."}
     if kind not in KINDS:
@@ -86,7 +151,8 @@ def check(args, numbers: set[float], money: set[float]) -> tuple[dict | None, di
     if not isinstance(labels, list) or not isinstance(values, list) or not labels or len(labels) != len(values):
         return None, {"error": "labels and values must be lists of the same length, one value per label."}
     if len(labels) > MAX_VALUES:
-        return None, {"error": f"At most {MAX_VALUES} values. Chart the largest ones, or fewer groups."}
+        return None, {"error": f"At most {MAX_VALUES} values. Chart the largest ones, or fewer groups."
+                               + (f" For a price or value over time, set history to its chart_id ({', '.join(past)}) instead." if past else "")}
     if kind == "pie" and len(labels) > MAX_SLICES:
         return None, {"error": f"A pie can have at most {MAX_SLICES} slices. {INSTEAD}"}
     try:
