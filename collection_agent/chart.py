@@ -23,6 +23,7 @@ _CHART_WORD = re.compile(r"\b(?:chart|graph)s?\b", re.I)
 _WHERE = re.compile(r"\b(?:above|below)\b", re.I)
 _BESIDE = re.compile(r"\b((?:chart|graph)s?)[ \t]+(?:above|below)\b", re.I)    # "the chart below shows"
 _HOW_MANY = re.compile(r"\b(?:number of|how many|count)\b", re.I)
+_BARS = re.compile(r"\bbar[ -]?(?:chart|graph|plot)s?\b|\bbars\b", re.I)            # models draw a history as a line anyway
 _IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)")
 _SENTENCES = re.compile(r"(?<=[.!?])[ \t]+")
 
@@ -123,7 +124,8 @@ def _matches(value: float, known: set[float]) -> bool:
     return any(abs(abs(value) - k) <= tol for k in known)
 
 
-def check(args, numbers: set[float], money: set[float], past: dict | None = None) -> tuple[dict | None, dict | None]:
+def check(args, numbers: set[float], money: set[float], past: dict | None = None,
+          question: str = "") -> tuple[dict | None, dict | None]:
     """(chart, None) if the arguments are good, else (None, an error for the model)."""
     if isinstance(args, str):
         try:
@@ -139,7 +141,7 @@ def check(args, numbers: set[float], money: set[float], past: dict | None = None
         if wanted not in past:
             return None, {"error": f"No history lookup has the chart_id '{wanted}'. "
                                    + (f"Use one of: {', '.join(past)}." if past else "Look up the history first, then use its chart_id.")}
-        return _from_history(past[wanted], args.get("kind"))
+        return _from_history(past[wanted], "bar" if _BARS.search(question) else args.get("kind"))
     if not title:
         return None, {"error": "Give the chart a title."}
     if kind not in KINDS:

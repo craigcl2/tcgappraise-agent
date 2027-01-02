@@ -310,7 +310,9 @@ Open chat adds three more: `rank_all_cards` (What are the 10 most expensive Pok√
 
 The website decides, when it makes a visitor's scope: `Scope.for_user(user_id, history=True)` once past prices are in its database. The visitor then also gets `card_price_history`, `collection_value_history` and `top_movers`, and past dates in `get_card_price` and `get_collection_value`. The topic check and the public rules apply either way.
 
-**Charting a history:** when the page can draw charts, each history lookup comes back with a `chart_id`. The model passes that to `show_chart` as `history`, and the code draws every point with a title made from the lookup. It works for lookups from earlier in the chat too.
+**Charting a history:** when the page can draw charts, each history lookup comes back with a `chart_id`. The model passes that to `show_chart` as `history`, and the code draws every point with a title made from the lookup. It works for lookups from earlier in the chat too. If the question asks for bars the code draws bars, because the model tends to pass `line` anyway.
+
+**Market prices only:** `card_price_history` can also return listing prices, and the model used to report the highest one as the card's highest price. The code now leaves them out unless the question mentions listings, sellers or asking prices.
 
 **Without `history=True`, current prices only is enforced in the agent, not the website** (built 2026-12-10). It is off for my own collection. With it on, the three history tools are not offered and are refused if asked for, the past-date option on `get_card_price` and `get_collection_value` is removed and refused, and the model is told that past prices are not available.
 

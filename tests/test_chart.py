@@ -4,6 +4,7 @@ import json
 import pytest
 
 from collection_agent import chart, loop
+from collection_agent.choice import market_only
 from tests.test_guard import FakeResponse, say
 
 
@@ -87,7 +88,7 @@ def test_chart_is_drawn(run):
 def test_invented_values_are_sent_back(run):
     r, sent = run([show([1200, 1600]), COUNT, show([1200, 1500]), say("Here it is.")], charts=True)
     replies = [json.loads(m["content"]) for m in r["messages"] if m["role"] == "tool" and m["tool_name"] == "show_chart"]
-    assert "Gen 2" in replies[0]["error"] and replies[1] == chart.SHOWN and len(r["charts"]) == 1
+    assert "Gen 2" in replies[0]["error"] and replies[1] == {"kind": "bar", **chart.SHOWN} and len(r["charts"]) == 1
 
 
 def test_same_numbers_again_as_another_kind(run):
@@ -192,3 +193,22 @@ def test_history_charts_are_offered_only_with_history_and_a_page(run_history):
     assert "history" not in chart.SPEC["function"]["parameters"]["properties"]      # the original isn't changed
     r, _ = run_history([call("card_price_history", product_id=1), say("Up.")], charts=False)
     assert "chart_id" not in str(r["messages"])
+
+
+def test_bars_if_the_user_asked_for_bars():
+    def kind(question, **args):
+        return chart.check({"history": "h1", **args}, set(), set(), {"h1": CARD}, question)[0]["kind"]
+    assert kind("Bar graph of Fakemon's price", kind="line") == "bar" and kind("show it as bars") == "bar"
+    assert kind("graph Fakemon") == "line" and kind("Barboach price chart", kind="line") == "line"
+
+
+@pytest.mark.parametrize("question, args, kept", [
+    ("highest price of Fakemon last year?", {"product_id": 1, "price_types": "market,high"}, {"product_id": 1}),
+    ("highest price of Fakemon last year?", '{"product_id": 1, "price_types": "high"}', {"product_id": 1}),       # as Bedrock sends it
+    ("highest listing price of Fakemon?", {"product_id": 1, "price_types": "high"}, {"product_id": 1, "price_types": "high"}),
+    ("what were sellers asking last year", {"product_id": 1, "price_types": "low"}, {"product_id": 1, "price_types": "low"}),
+    ("highest price?", "not json", "not json"),
+])
+def test_history_is_market_prices_unless_asked_about_listings(question, args, kept):
+    assert market_only(question, "card_price_history", args) == kept
+    assert market_only(question, "get_card_price", args) == args

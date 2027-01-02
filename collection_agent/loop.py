@@ -25,7 +25,7 @@ from dotenv import load_dotenv
 from collection_agent.tools.registry import call_tool, ollama_specs
 
 from . import bedrock, chart, topic
-from .choice import needs_choice
+from .choice import market_only, needs_choice
 from .guard import extract_amounts, tool_amounts, unverified
 
 load_dotenv(".env")
@@ -229,13 +229,14 @@ def run_agent(ctx, question: str, model: str = DEFAULT_MODEL, max_iters: int = 8
             name, args = fn.get("name", ""), fn.get("arguments", {})
             t = time.time()
             if charts and name == "show_chart":                 # drawn by the page; not a lookup
-                drawing, result = chart.check(args, chart.numbers_in(messages), known, chart.histories(messages))
+                drawing, result = chart.check(args, chart.numbers_in(messages), known, chart.histories(messages), question)
                 if drawing and len(drawn) >= chart.MAX_CHARTS:
                     result = {"error": f"At most {chart.MAX_CHARTS} charts per answer."}
                 elif drawing:
                     drawn.append(drawing)
-                    result = chart.SHOWN
+                    result = {"kind": drawing["kind"], **chart.SHOWN}     # may not be the kind it passed
             else:
+                args = market_only(question, name, args)
                 result = needs_choice(ctx, question, name, args) or call_tool(ctx, name, args)
                 known |= tool_amounts(result)
                 n_calls += 1
